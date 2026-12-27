@@ -9,6 +9,10 @@ from homeassistant.components.http.auth import DATA_SIGN_SECRET, SIGN_QUERY_PARA
 
 from custom_components.babycam.utils import async_init_resource, validate_signed_request
 
+CARD_URL = "/babycam/webrtc-babycam.js"
+VERSION_TAG = "2026.9.0-0123456789ab"
+VERSIONED_URL = "/babycam/webrtc-babycam.js?v=2026.9.0-0123456789ab"
+
 
 def test_validate_signed_request_accepts_matching_path() -> None:
     """A current signature for the requested proxy path is accepted."""
@@ -75,28 +79,27 @@ def _hass(resources: FakeResources) -> SimpleNamespace:
 async def test_register_resource() -> None:
     resources = FakeResources([])
 
-    changed = await async_init_resource(_hass(resources), "/babycam/webrtc-babycam.js")
+    changed = await async_init_resource(_hass(resources), CARD_URL, VERSION_TAG)
 
     assert changed is True
     assert resources.loaded is True
-    assert resources.created == [
-        {"res_type": "module", "url": "/babycam/webrtc-babycam.js"}
-    ]
+    assert resources.created == [{"res_type": "module", "url": VERSIONED_URL}]
+    assert resources.updated == []
 
 
 @pytest.mark.asyncio
-async def test_existing_resource_is_untouched() -> None:
+async def test_current_versioned_resource_is_untouched() -> None:
     resources = FakeResources(
         [
             {
                 "id": "resource-id",
                 "res_type": "module",
-                "url": "/babycam/webrtc-babycam.js",
+                "url": VERSIONED_URL,
             }
         ]
     )
 
-    changed = await async_init_resource(_hass(resources), "/babycam/webrtc-babycam.js")
+    changed = await async_init_resource(_hass(resources), CARD_URL, VERSION_TAG)
 
     assert changed is False
     assert resources.created == []
@@ -104,22 +107,30 @@ async def test_existing_resource_is_untouched() -> None:
 
 
 @pytest.mark.asyncio
-async def test_normalize_legacy_versioned_resource() -> None:
+@pytest.mark.parametrize(
+    "old_url",
+    [
+        CARD_URL,
+        "/babycam/webrtc-babycam.js?v=2026.7.5",
+        "/babycam/webrtc-babycam.js?v=2026.9.0-abcdef123456",
+    ],
+)
+async def test_update_outdated_resource_in_place(old_url: str) -> None:
     resources = FakeResources(
         [
             {
                 "id": "resource-id",
                 "res_type": "module",
-                "url": "/babycam/webrtc-babycam.js?v=2026.7.5",
+                "url": old_url,
             }
         ]
     )
 
-    changed = await async_init_resource(_hass(resources), "/babycam/webrtc-babycam.js")
+    changed = await async_init_resource(_hass(resources), CARD_URL, VERSION_TAG)
 
     assert changed is True
     assert resources.updated == [
-        ("resource-id", {"res_type": "module", "url": "/babycam/webrtc-babycam.js"})
+        ("resource-id", {"res_type": "module", "url": VERSIONED_URL})
     ]
     assert resources.created == []
 
@@ -130,7 +141,8 @@ async def test_ignore_similarly_prefixed_resource() -> None:
         [{"id": "other-resource", "url": "/babycam/webrtc-babycam.js.backup?v=old"}]
     )
 
-    await async_init_resource(_hass(resources), "/babycam/webrtc-babycam.js")
+    changed = await async_init_resource(_hass(resources), CARD_URL, VERSION_TAG)
 
+    assert changed is True
     assert resources.updated == []
-    assert len(resources.created) == 1
+    assert resources.created == [{"res_type": "module", "url": VERSIONED_URL}]
