@@ -76,3 +76,20 @@ test('local overlays and disconnected players do not suppress later broadcasts',
     page.open(config);
     assert.ok(page.overlay().card);
 });
+
+test('new and existing dashboards both find the card, and the picker offers one', () => {
+    const elements = new Map();
+    const { Card, window } = dashboard({
+        customElements: {
+            get: name => elements.get(name),
+            define(name, card) {
+                assert.ok(![...elements.values()].includes(card), 'a class can only be registered once');
+                elements.set(name, card);
+            },
+        },
+    });
+
+    assert.equal(elements.get('babycam-card'), Card);
+    assert.ok(elements.get('webrtc-babycam').prototype instanceof Card);
+    assert.deepEqual(Array.from(window.customCards, card => card.type), ['babycam-card']);
+});

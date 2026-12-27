@@ -10,9 +10,9 @@ remediation. The highest-risk changes come first.
 1. Install/update `custom_components/babycam`, restart Home Assistant, and confirm
    the only Babycam dashboard resource starts with `/babycam/webrtc-babycam.js?v=VERSION`
    (or hard-reload with DevTools open and "Disable cache" checked).
-2. Confirm the load: the console banner must read `WebRTC Babycam vVERSION`.
+2. Confirm the load: the console banner must read `Babycam vVERSION`.
 3. Enable tracing: append `?debug` to the dashboard URL, or press `Shift+D` on the
-   dashboard. The overlay's first line shows `webrtc-babycam vVERSION` — if the version
+   dashboard. The overlay's first line shows `Babycam vVERSION` — if the version
    is missing or old, you are testing cached code; stop and fix that first.
 4. Useful trace lines referenced below: `STATE <status>`, `Background parked: <reason>`,
    `Background unparked`, `Play watchdog starved <n>ms`, `Holding background stream as
@@ -21,7 +21,7 @@ remediation. The highest-risk changes come first.
 Suggested card config for most tests:
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.<your_cam>
 allow_background: true
 debug: true

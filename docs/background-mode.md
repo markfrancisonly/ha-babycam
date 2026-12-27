@@ -37,7 +37,7 @@ suppressed while anything is fullscreen, and honors `prefers-reduced-motion`.
 | Piece | Role |
 |---|---|
 | `BackgroundManager` (singleton on the top window) | Persistent registry, migration + GC, cross-tab lease/claim protocol, page-lifecycle handlers, hidden-tab worker ticker, MediaSession, dock lifecycle. |
-| `<webrtc-babycam-dock>` (appended to `document.body`) | The minimized UI. Renders purely from `manager.snapshot()`; failures are isolated from session code. |
+| `<babycam-dock>` (appended to `document.body`) | The minimized UI. Renders purely from `manager.snapshot()`; failures are isolated from session code. |
 | `WebRTCsession` additions | `state.backgroundCard` designee + `claimBackground()`/`releaseBackground()`; `park()`/`unpark()`/`evaluateBackground()`; `kick()`; starvation-aware watchdog; `endCallFast()`; audio-only video shedding. |
 
 ## 3. Persistence (schema v2)

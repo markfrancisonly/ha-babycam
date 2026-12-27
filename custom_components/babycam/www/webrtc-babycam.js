@@ -4,7 +4,7 @@
 const CARD_VERSION = '2026.12.0';
 
 console.info(
-    `%c  WebRTC Babycam %c v${CARD_VERSION} `,
+    `%c  Babycam %c v${CARD_VERSION} `,
     'color: orange; font-weight: bold; background: black',
     'color: white; font-weight: bold; background: dimgray',
 );
@@ -54,7 +54,7 @@ const safeStorage = {
 };
 
 /**
- * WebRTC Babycam Custom Element
+ * Babycam Custom Element
  * Provides a lag-free 2-way audio, video, and image camera card.
  */
 class WebRTCsession {
@@ -140,7 +140,7 @@ class WebRTCsession {
 
     static get sessions() {
         const root = topWindow;                       // survive same-origin iframes; cross-origin-safe
-        const sym = (root.__webrtcSessionsSym ||= Symbol.for('webrtc-babycam:sessions'));
+        const sym = (root.__webrtcSessionsSym ||= Symbol.for('babycam:sessions'));
         if (!root[sym]) root[sym] = new Map();
         return root[sym];
     }
@@ -2039,18 +2039,18 @@ class StreamAlarm {
 /////////////////////////////////
 
 /**
- * WebRTCbabycam Custom Element
+ * BabycamCard Custom Element
  */
-class WebRTCbabycam extends HTMLElement {
+class BabycamCard extends HTMLElement {
 
     static instanceCount = 0
 
     constructor() {
         super();
 
-        WebRTCbabycam.instanceCount += 1;
+        BabycamCard.instanceCount += 1;
 
-        this.instanceId = `${randomSalt()}-${WebRTCbabycam.instanceCount}`;
+        this.instanceId = `${randomSalt()}-${BabycamCard.instanceCount}`;
 
         this.rendered = false;
         this.playingWaitStartDate = null;
@@ -2134,7 +2134,7 @@ class WebRTCbabycam extends HTMLElement {
 
             if (!this._versionLogged) {
                 this._versionLogged = true;
-                this.appendTrace(`webrtc-babycam v${CARD_VERSION}`);
+                this.appendTrace(`Babycam v${CARD_VERSION}`);
             }
 
             if (session && session.tracing !== true)
@@ -2682,7 +2682,7 @@ class WebRTCbabycam extends HTMLElement {
     }
 
     static globalInit() {
-        if (WebRTCbabycam.initialStaticSetupComplete)
+        if (BabycamCard.initialStaticSetupComplete)
             return;
 
         const handleKeyUp = (ev) => {
@@ -2720,7 +2720,7 @@ class WebRTCbabycam extends HTMLElement {
         document.addEventListener('mousedown', ev => WebRTCsession.enableUnmute(), { once: true, capture: false });
         document.addEventListener('touchend', ev => WebRTCsession.enableUnmute(), { once: true, capture: false });
 
-        WebRTCbabycam.initialStaticSetupComplete = true;
+        BabycamCard.initialStaticSetupComplete = true;
     }
 
     // ------------------------------------------------------------------
@@ -2810,7 +2810,7 @@ class WebRTCbabycam extends HTMLElement {
     gestureFor(gesture, context = undefined) {
         const ctx = context ?? this.gestureContext();
         const conf = this.config?.actions?.[ctx] ?? {};
-        const def = WebRTCbabycam.DEFAULT_GESTURES[ctx] ?? {};
+        const def = BabycamCard.DEFAULT_GESTURES[ctx] ?? {};
         return conf[gesture] !== undefined ? conf[gesture] : def[gesture];
     }
 
@@ -2960,7 +2960,7 @@ class WebRTCbabycam extends HTMLElement {
             // NEW context (open -> instant close, or close -> reopen through
             // the card now under the finger). Static: the second tap can land
             // on a DIFFERENT card instance after an overlay close.
-            if (Date.now() < (WebRTCbabycam._tapRefractoryUntil ?? 0)) return;
+            if (Date.now() < (BabycamCard._tapRefractoryUntil ?? 0)) return;
 
             const tap = this.gestureFor('tap');
             const dbl = this.gestureFor('double_tap');
@@ -2978,7 +2978,7 @@ class WebRTCbabycam extends HTMLElement {
             else {
                 // no double-tap, or double-tap == tap: nothing to disambiguate,
                 // dispatch immediately (fullscreen open/close feels instant)
-                WebRTCbabycam._tapRefractoryUntil = Date.now() + 350;
+                BabycamCard._tapRefractoryUntil = Date.now() + 350;
                 dispatch('tap');
                 if (swallow) swallowGhostClick();
             }
@@ -4609,7 +4609,7 @@ class WebRTCbabycam extends HTMLElement {
     }
 
     connectedCallback() {
-        WebRTCbabycam.globalInit();
+        BabycamCard.globalInit();
 
         // Cancel a pending deferred teardown: a same-tick disconnect+connect is a DOM
         // MOVE (HA edit-mode reorder, browser_mod popup hoist), not a removal.
@@ -5229,14 +5229,16 @@ class WebRTCbabycam extends HTMLElement {
     }
 }
 
-if (!customElements.get('webrtc-babycam')) customElements.define('webrtc-babycam', WebRTCbabycam);
+if (!customElements.get('babycam-card')) customElements.define('babycam-card', BabycamCard);
+// Existing dashboards use this name. A class can only be registered once.
+if (!customElements.get('webrtc-babycam')) customElements.define('webrtc-babycam', class extends BabycamCard {});
 
 // Register the card for Home Assistant
 const customCardRegistrationFinal = {
-    type: 'webrtc-babycam',
-    name: 'WebRTC Baby Camera',
+    type: 'babycam-card',
+    name: 'Babycam',
     preview: false,
-    description: `WebRTC babycam provides a lag-free 2-way audio, video, and image camera card. (v${CARD_VERSION})`
+    description: `Babycam provides a lag-free 2-way audio, video, and image camera card. (v${CARD_VERSION})`
 };
 window.customCards = window.customCards || [];
 if (!window.customCards.some(card => card.type === customCardRegistrationFinal.type)) {
@@ -5996,7 +5998,7 @@ class RTSPtoWebSignalingChannel extends SignalingChannel {
 class BackgroundManager {
     static REGISTRY_KEY = 'webrtc.background.v2';
     static MSG_KEY = 'webrtc.background.msg';
-    static CHANNEL_NAME = 'webrtc-babycam:background';
+    static CHANNEL_NAME = 'babycam:background';
     static HEARTBEAT_INTERVAL_MS = 15000;
     static LEASE_STALE_MS = 90000;                   // > 1/min worst-case throttled heartbeat
     static LEGACY_ORPHAN_GC_MS = 14 * 24 * 3600000;
@@ -6006,7 +6008,7 @@ class BackgroundManager {
 
     static getInstance() {
         const root = topWindow;
-        const sym = (root.__webrtcManagerSym ||= Symbol.for('webrtc-babycam:manager'));
+        const sym = (root.__webrtcManagerSym ||= Symbol.for('babycam:manager'));
         let manager = root[sym];
         if (manager && !BackgroundManager.isManagerAlive(manager)) {
             manager = null;
@@ -6435,7 +6437,7 @@ class BackgroundManager {
         if (!e?.returnPath) {
             // Never a silent no-op: without a stored path the shortcut can't
             // navigate — say so where a bug report can see it.
-            console.warn('webrtc-babycam: dock return has no stored path for', key);
+            console.warn('babycam: dock return has no stored path for', key);
             return;
         }
         if (e.returnPath !== this.currentPath()) {
@@ -6485,7 +6487,7 @@ class BackgroundManager {
                 const host = document.createElement('div');
                 host.dataset.babycamBackgroundHost = key;
                 host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;';
-                const card = document.createElement('webrtc-babycam');
+                const card = document.createElement('babycam-card');
                 card.setConfig({ ...e.config });
                 host.appendChild(card);
                 document.body.appendChild(host);
@@ -6635,7 +6637,7 @@ class BackgroundManager {
         try {
             if (!window.isSecureContext || !navigator.locks?.request) return;
             this._keepAliveLockPending = true;
-            navigator.locks.request('webrtc-babycam:keepalive', { mode: 'shared' },
+            navigator.locks.request('babycam:keepalive', { mode: 'shared' },
                 () => new Promise(resolve => {
                     this._keepAliveLockPending = false;
                     if (this._keepAliveLockAbandoned) {
@@ -6733,7 +6735,7 @@ class BackgroundManager {
             const e = this.entry(active.key);
             navigator.mediaSession.metadata = new MediaMetadata({
                 title: e?.friendlyName ?? active.config.entity,
-                artist: 'WebRTC Babycam'
+                artist: 'Babycam'
             });
             navigator.mediaSession.playbackState = desiredState;
             // Action handlers run with user activation, so 'play' can legally re-unmute.
@@ -6766,9 +6768,9 @@ class BackgroundManager {
         const body = doc.body;
         if (!body) return;                          // heartbeatTick retries
         try {
-            let dock = body.querySelector(':scope > webrtc-babycam-dock');
+            let dock = body.querySelector(':scope > babycam-dock');
             if (!dock) {
-                dock = doc.createElement('webrtc-babycam-dock');
+                dock = doc.createElement('babycam-dock');
                 body.appendChild(dock);
             }
             this.dock = dock;
@@ -6791,7 +6793,7 @@ class BackgroundManager {
 }
 
 /**
- * <webrtc-babycam-dock> - the minimized surface for background sessions.
+ * <babycam-dock> - the minimized surface for background sessions.
  *
  * A small fixed pill (bottom-center, safe-area aware) that exists only while at least one
  * background session is active and its card is not on screen. Expanding it lists each
@@ -6800,7 +6802,7 @@ class BackgroundManager {
  * 'blocked' state turns the tap itself into the autoplay-unmute gesture. The dock never
  * plays sound, never shifts layout, and is suppressed while anything is fullscreen.
  */
-class WebRTCbabycamDock extends HTMLElement {
+class BabycamDock extends HTMLElement {
     static UNDO_TIMEOUT_MS = 5000;
     static COLLAPSE_TIMEOUT_MS = 15000;
 
@@ -6848,7 +6850,7 @@ class WebRTCbabycamDock extends HTMLElement {
                 left: 50%;
                 transform: translateX(-50%);
                 bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
-                z-index: var(--webrtc-babycam-dock-z-index, 6); /* below HA dialogs (8) */
+                z-index: var(--babycam-dock-z-index, var(--webrtc-babycam-dock-z-index, 6)); /* below HA dialogs (8) */
                 font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
                 color: var(--primary-text-color, #212121);
                 display: none;
@@ -6915,7 +6917,7 @@ class WebRTCbabycamDock extends HTMLElement {
                 color: var(--primary-color, #03a9f4); padding: 8px;
             }
         </style>
-        <div class="chip" part="chip" role="button" tabindex="0" aria-label="Background cameras" title="WebRTC Babycam v${CARD_VERSION}">
+        <div class="chip" part="chip" role="button" tabindex="0" aria-label="Background cameras" title="Babycam v${CARD_VERSION}">
             <svg viewBox="0 0 24 24"><path d="M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z"/></svg>
             <span class="count"></span>
             <span class="dot"></span>
@@ -6940,7 +6942,7 @@ class WebRTCbabycamDock extends HTMLElement {
         if (on) {
             this.setAttribute('expanded', '');
             this.ownerDocument.addEventListener('pointerdown', this.outsidePointerDown, true);
-            this.collapseTimeoutId = setTimeout(() => this.expand(false), WebRTCbabycamDock.COLLAPSE_TIMEOUT_MS);
+            this.collapseTimeoutId = setTimeout(() => this.expand(false), BabycamDock.COLLAPSE_TIMEOUT_MS);
         } else {
             this.removeAttribute('expanded');
             this.ownerDocument.removeEventListener('pointerdown', this.outsidePointerDown, true);
@@ -6982,7 +6984,7 @@ class WebRTCbabycamDock extends HTMLElement {
             }
         } catch (err) {
             // dock failures must never propagate into session/watchdog code
-            console.warn('webrtc-babycam-dock action failed', err);
+            console.warn('babycam-dock action failed', err);
         }
         this.refresh();
     }
@@ -6997,7 +6999,7 @@ class WebRTCbabycamDock extends HTMLElement {
                 try { BackgroundManager.getInstance().dockCloseFinal(key); } catch { }
             }
             this.refresh();
-        }, WebRTCbabycamDock.UNDO_TIMEOUT_MS);
+        }, BabycamDock.UNDO_TIMEOUT_MS);
         this.undo = { key, name: entry?.friendlyName || entry?.entity || key, timerId };
     }
 
@@ -7037,7 +7039,7 @@ class WebRTCbabycamDock extends HTMLElement {
         count.textContent = chips.length > 1 ? `${chips.length} cameras` : (chips[0]?.name ?? '');
         this.shadowRoot.querySelector('.chip .dot').setAttribute('state', worst);
 
-        const esc = WebRTCbabycamDock.escape;
+        const esc = BabycamDock.escape;
         const openGlyph = '<svg viewBox="0 0 24 24"><path d="M12,10L8,14H11V20H13V14H16M19,4H5C3.89,4 3,4.9 3,6V18A2,2 0 0,0 5,20H9V18H5V8H19V18H15V20H19A2,2 0 0,0 21,18V6A2,2 0 0,0 19,4Z"/></svg>';
         const closeGlyph = '<svg viewBox="0 0 24 24"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg>';
 
@@ -7047,7 +7049,7 @@ class WebRTCbabycamDock extends HTMLElement {
             <div class="row" role="listitem" data-key="${esc(c.key)}" state="${esc(c.state)}">
                 <span class="dot" state="${esc(c.state)}"></span>
                 <span class="name" data-action="${bodyAction}">${esc(c.name)}
-                    <span class="sub">${WebRTCbabycamDock.STATE_TEXT[c.state] ?? ''}</span></span>
+                    <span class="sub">${BabycamDock.STATE_TEXT[c.state] ?? ''}</span></span>
                 <span class="iconbtn" data-action="return" title="Open camera view" role="button">${openGlyph}</span>
                 <span class="iconbtn" data-action="close" title="Stop background stream" role="button">${closeGlyph}</span>
             </div>`;
@@ -7066,7 +7068,7 @@ class WebRTCbabycamDock extends HTMLElement {
     }
 }
 
-if (!customElements.get('webrtc-babycam-dock')) customElements.define('webrtc-babycam-dock', WebRTCbabycamDock);
+if (!customElements.get('babycam-dock')) customElements.define('babycam-dock', BabycamDock);
 
 // Boot the manager at SCRIPT LOAD, not first card connect: after a reload the current
 // dashboard may contain no babycam card, yet the dock must still offer the pinned
@@ -7078,14 +7080,14 @@ try {
         BackgroundManager.getInstance();
     }
 } catch (err) {
-    console.warn('webrtc-babycam: background manager init failed', err);
+    console.warn('babycam: background manager init failed', err);
 }
 // ---------------------------------------------------------------------------
 // Remote fullscreen overlay — driven by the Babycam custom integration.
 // `babycam.open` / `babycam.close` service calls fire `babycam_open` /
 // `babycam_close` events on the HA bus; every browser that has this resource
 // loaded (resource-loader puts it on all dashboards) shows/hides a fullscreen
-// webrtc-babycam overlay. Replaces browser_mod popups: true 100% viewport
+// Babycam overlay. Replaces browser_mod popups: true 100% viewport
 // height, above all app chrome. Clicking the overlay closes it locally
 // (matching the old popup's click_close behavior); the service close removes
 // it everywhere.
@@ -7134,7 +7136,7 @@ try {
             'display:flex;align-items:center;justify-content:center;' +
             'touch-action:none;overscroll-behavior:none;';
 
-        const card = document.createElement('webrtc-babycam');
+        const card = document.createElement('babycam-card');
         card.style.cssText = 'width:100%;height:100%;touch-action:none;';
         // The overlay is a STAGE, not a tile: drop the per-card aspect_ratio
         // (which locks a cover-cropped, top-anchored box sized for the grid)
@@ -7150,7 +7152,7 @@ try {
         delete stageConfig.aspect_ratio;
         const fit = String(stageConfig.fit ?? 'both').toLowerCase();
         delete stageConfig.fit;
-        const stageRules = WebRTCbabycam.fitRules(fit);
+        const stageRules = BabycamCard.fitRules(fit);
         stageConfig.style = (stageConfig.style ? stageConfig.style + '\n' : '') +
             'video, .image {' + stageRules + ' }' +
             ' ha-card, .media-container { overflow: hidden !important; }';

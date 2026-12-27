@@ -1,4 +1,4 @@
-# WebRTC Babycam
+# Babycam
 
 Babycam is a Home Assistant integration and dashboard card for watching and
 listening to cameras. It works with Home Assistant’s built-in WebRTC,
@@ -35,7 +35,7 @@ to reconnect while you’re monitoring.
 
 ### Home Assistant Marketplace
 
-[![Open WebRTC Babycam in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=markfrancisonly&repository=ha-babycam&category=integration)
+[![Open Babycam in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=markfrancisonly&repository=ha-babycam&category=integration)
 
 1. Open the button above as a Home Assistant administrator. The Marketplace
    button requires Home Assistant 2026.11 or later.
@@ -53,7 +53,7 @@ Choose one installation method. Babycam supports Home Assistant 2026.7 or later.
 
 - **HACS** — Open **Custom repositories**, add
   `https://github.com/markfrancisonly/ha-babycam` as an **Integration**,
-  then download **WebRTC Babycam**.
+  then download **Babycam**.
 - **Manual** — Copy the `custom_components/babycam` directory from this
   repository into `config/custom_components/`.
 
@@ -158,7 +158,7 @@ update the versioned URL too. Press **Shift+D** to check the loaded version.
 **Home Assistant** uses the camera’s entity ID for both video and snapshots.
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.porch
 ```
 
@@ -167,7 +167,7 @@ entity: camera.porch
 matches the full entity ID, including `camera.`.
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.porch
 stream: porch
 ```
@@ -215,7 +215,7 @@ every five seconds until the camera returns or you tap the page. It sounds
 even if the camera is muted.
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.nursery
 alarm: disconnect
 ```
@@ -232,7 +232,7 @@ the picture. To receive audio but start quietly, keep `audio` enabled and
 use `muted: true`.
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.porch
 stream: porch
 video: false
@@ -244,7 +244,7 @@ audio. Open your dashboard over HTTPS so the browser can ask for microphone
 permission. This card adds a microphone button.
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.doorbell
 stream: doorbell
 allow_microphone: true
@@ -267,7 +267,7 @@ type: grid
 columns: 2
 square: false
 cards:
-  - type: custom:webrtc-babycam
+  - type: custom:babycam-card
     entity: camera.porch
     stream: porch
     aspect_ratio: "16 / 9"
@@ -276,7 +276,7 @@ cards:
       paused:
         tap: fullscreen_live
         double_tap: none
-  - type: custom:webrtc-babycam
+  - type: custom:babycam-card
     entity: camera.garage
     stream: garage
     aspect_ratio: "16 / 9"
@@ -299,7 +299,7 @@ fullscreen popup. This example opens live video in fullscreen with one
 click. Holding the live picture opens Home Assistant’s camera details.
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.porch
 stream: porch
 actions:
@@ -320,7 +320,7 @@ To listen to a camera while checking another dashboard view, start with
 a live card that lets you pin the audio.
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.porch
 stream: porch
 allow_background: true
@@ -421,7 +421,7 @@ and use the other independently.
    video and click an arrow once. Click the lightbulb to toggle the light.
 
 ```yaml
-type: custom:webrtc-babycam
+type: custom:babycam-card
 entity: camera.porch
 stream: porch
 ptz:
@@ -491,8 +491,8 @@ default behavior when you omit a key.
 | --- | --- | --- |
 | `entity` | Required | Camera entity ID, or a go2rtc stream name if you don't need Home Assistant snapshots or more-info. |
 | `stream` | Value of `entity` | Pick another go2rtc stream, such as a lower-resolution feed. The native `hass` connection always streams the entity. |
-| `url_type` | `webrtc-babycam` | Follow the video source chosen in Babycam. Set `hass` for built-in WebRTC on one card. Direct connections include `go2rtc`, `webrtc-camera`, `whep` and `rtsptoweb`. |
-| `url` | Unset | Required for the four direct connections. Omit for `webrtc-babycam` and `hass`. |
+| `url_type` | Integration setting | Follow the video source chosen in Babycam. Set `hass` for built-in WebRTC on one card. Direct connections include `go2rtc`, `webrtc-camera`, `whep` and `rtsptoweb`. |
+| `url` | Unset | Required for the four direct connections. Omit otherwise. |
 | `ice_servers` | Video source | A list of WebRTC ICE servers for this card. Use `[]` to skip STUN and TURN where direct connections work. |
 
 </details>

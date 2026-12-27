@@ -29,12 +29,12 @@ function dashboard(globals = {}) {
     const window = { document, location: { search: '' }, addEventListener() {} };
     document.defaultView = window;
     const classes = runInNewContext(source + `
-        ;({ Card: WebRTCbabycam, Session: WebRTCsession, Alarm: StreamAlarm,
-            Dock: WebRTCbabycamDock, BackgroundManager })
+        ;({ Card: BabycamCard, Session: WebRTCsession, Alarm: StreamAlarm,
+            Dock: BabycamDock, BackgroundManager })
     `, {
         window, document, EventTarget, CustomEvent, URLSearchParams, HTMLElement: class {},
-        setTimeout, clearTimeout, setInterval() {}, clearInterval() {}, ...globals,
-        customElements: { get() {}, define() {} },
+        setTimeout, clearTimeout, setInterval() {}, clearInterval() {},
+        customElements: { get() {}, define() {} }, ...globals,
     });
     classes.Session.unmuteEnabled = true; // Skip the autoplay probe in Node.
     return {

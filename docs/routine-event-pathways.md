@@ -1,4 +1,4 @@
-# WebRTC Babycam — Routine Event Pathways & Core Requirements
+# Babycam — Routine Event Pathways & Core Requirements
 
 Reverse-engineered specification of [`custom_components/babycam/www/webrtc-babycam.js`](../custom_components/babycam/www/webrtc-babycam.js).
 
@@ -19,7 +19,7 @@ The file defines three cooperating layers plus a card registration shim.
 | Layer | Class | Role |
 |-------|-------|------|
 | **Model / controller** | `WebRTCsession` ([custom_components/babycam/www/webrtc-babycam.js:14](../custom_components/babycam/www/webrtc-babycam.js)) | Owns the WebRTC call, the snapshot image, statistics, status, and the master watchdog loop. One instance is shared by all cards that resolve to the same key. |
-| **View / custom element** | `WebRTCbabycam extends HTMLElement` ([custom_components/babycam/www/webrtc-babycam.js:1396](../custom_components/babycam/www/webrtc-babycam.js)) | The `<webrtc-babycam>` Lovelace card. Renders a Shadow DOM (`<video>`, snapshot `<img>`, PTZ, shortcuts, state icon, header, debug log) and reacts to session + media events. |
+| **View / custom element** | `BabycamCard extends HTMLElement` ([custom_components/babycam/www/webrtc-babycam.js:1396](../custom_components/babycam/www/webrtc-babycam.js)) | The `<babycam-card>` Lovelace card. Renders a Shadow DOM (`<video>`, snapshot `<img>`, PTZ, shortcuts, state icon, header, debug log) and reacts to session + media events. |
 | **Signaling transport** | `SignalingChannel` and subclasses (`Go2RtcSignalingChannel`, `WhepSignalingChannel`, `RTSPtoWebSignalingChannel`) ([custom_components/babycam/www/webrtc-babycam.js:3561+](../custom_components/babycam/www/webrtc-babycam.js)) | Pluggable offer/answer/ICE transport selected by `config.url_type`. |
 
 ### 0.1 Session ↔ card relationship
@@ -31,7 +31,7 @@ The file defines three cooperating layers plus a card registration shim.
        WebRTCsession  «1»            WebRTCsession ...
             │ state.cards  «0..*»
    ┌────────┼─────────┐
- card A    card B    card C       (multiple <webrtc-babycam> elements
+ card A    card B    card C       (multiple <babycam-card> elements
  (visible) (bg)      (hidden)      can share one session / one call)
 ```
 
@@ -43,7 +43,7 @@ The file defines three cooperating layers plus a card registration shim.
 - **REQ-ARCH-2** — `WebRTCsession.getInstance(config)` returns the existing session
   for a key or lazily creates one and registers it ([:104](../custom_components/babycam/www/webrtc-babycam.js)).
 - **REQ-ARCH-3** — The session registry must survive iframe boundaries: it is stored
-  on `window.top` under `Symbol.for('webrtc-babycam:sessions')`
+  on `window.top` under `Symbol.for('babycam:sessions')`
   ([:84](../custom_components/babycam/www/webrtc-babycam.js)).
 - **REQ-ARCH-4** — The session is the single source of truth; cards never own a peer
   connection or stream. Cards observe the session through `EventTarget` custom events
@@ -666,7 +666,7 @@ When stats are enabled (`config.stats` or global), each watchdog tick samples
 - **REQ-GLOBAL-3** — Debug mode reveals a translucent in-card log that mirrors session
   traces; tracing auto-enables when debug is shown ([:1458](../custom_components/babycam/www/webrtc-babycam.js),
   [:2730](../custom_components/babycam/www/webrtc-babycam.js)).
-- **REQ-GLOBAL-4** — The element registers as `<webrtc-babycam>` and pushes a Lovelace
+- **REQ-GLOBAL-4** — The element registers as `<babycam-card>` and pushes a Lovelace
   card descriptor onto `window.customCards` ([:3547](../custom_components/babycam/www/webrtc-babycam.js)).
 
 ---
@@ -676,7 +676,7 @@ When stats are enabled (`config.stats` or global), each watchdog tick samples
 ```mermaid
 sequenceDiagram
     participant DOM
-    participant Card as WebRTCbabycam
+    participant Card as BabycamCard
     participant Sess as WebRTCsession
     participant Sig as SignalingChannel
     participant PC as RTCPeerConnection

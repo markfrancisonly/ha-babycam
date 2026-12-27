@@ -1,7 +1,7 @@
 open:
   name: Open
   description: >
-    Open a fullscreen webrtc-babycam overlay on every connected browser.
+    Open a fullscreen Babycam overlay on every connected browser.
     All fields are forwarded verbatim to the card as its configuration.
   fields:
     entity:
@@ -29,11 +29,10 @@ open:
     url:
       name: URL
       description: >
-        Signaling URL for a non-default direct url_type. Not used by the
-        integration-backed webrtc-babycam transport.
+        Signaling URL for a direct url_type. Not used by the default connection.
       selector:
         text:
 
 close:
   name: Close
-  description: Close the fullscreen webrtc-babycam overlay on every connected browser.
+  description: Close the fullscreen Babycam overlay on every connected browser.
