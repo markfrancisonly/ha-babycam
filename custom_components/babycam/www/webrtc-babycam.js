@@ -1319,6 +1319,10 @@ class WebRTCsession {
                 call.peerConnection.addTransceiver('audio', { direction: 'recvonly' });
                 this.trace('Configured audio transceiver: receive-only.');
             }
+            // Some Home Assistant camera providers request a data channel in the offer.
+            if (call.signalingChannel.dataChannel) {
+                call.peerConnection.createDataChannel(call.signalingChannel.dataChannel);
+            }
         } catch (err) {
             if (call.closed) return null;
             this.lastError = `Error establishing WebRTC call. ${err.name}: ${err.message}`;
@@ -1599,13 +1603,21 @@ class WebRTCsession {
         let signalingChannel = null;
 
         this.refreshHass();
-        this.trace(`Opening ${config.url_type} signaling channel`);
+        let urlType = config.url_type;
+        if (urlType === 'webrtc-babycam') {
+            // Resolve the integration default before signing a proxy URL. Older
+            // backends only advertise ICE servers and always use the go2rtc proxy.
+            this.integrationConfig ??= await this.hass.callWS({ type: 'babycam/config' });
+            if (call.closed) return;
+            if (this.integrationConfig?.video_source === 'hass') urlType = 'hass';
+        }
+        this.trace(`Opening ${urlType} signaling channel`);
 
         // `stream` overrides which go2rtc stream plays; `entity` stays the HA
         // camera identity (name, snapshots, more-info).
         const src = config.stream ?? config.entity;
 
-        if (config.url_type === 'hass') {
+        if (urlType === 'hass') {
             // Home Assistant's native camera WebRTC API (built-in go2rtc integration or
             // any registered provider). `url` is intentionally ignored: signaling rides
             // the card's existing authenticated HA connection.
@@ -1616,7 +1628,7 @@ class WebRTCsession {
                 signalingChannel = new HomeAssistantSignalingChannel(this.hass, config.entity);
             }
         }
-        else if (config.url_type === 'go2rtc') {
+        else if (urlType === 'go2rtc') {
             if (config.url) {
                 let params = (new URL(config.url)).searchParams;
                 if (params.has('src'))
@@ -1626,7 +1638,7 @@ class WebRTCsession {
                 signalingChannel = new Go2RtcSignalingChannel(url);
             }
         }
-        else if (config.url_type === 'webrtc-babycam') {
+        else if (urlType === 'webrtc-babycam') {
             // Match the proven legacy WebRTC transport: sign the proxy route, then
             // append the stream name and use the raw go2rtc signaling channel.
             url = '/api/babycam/ws';
@@ -1640,23 +1652,10 @@ class WebRTCsession {
                     url += '&entity=' + encodeURIComponent(src);
                 signalingChannel = new Go2RtcSignalingChannel(url);
             }
-            // Integration-level STUN/TURN (config flow): fills the same
-            // advertised-configuration slot the hass channel uses, below an
-            // explicit per-card ice_servers. Cached per session; a failed
-            // fetch stays undefined so the next call retries.
-            if (this.integrationClientConfiguration === undefined) {
-                try {
-                    const cfg = await this.hass?.callWS?.({ type: 'babycam/config' });
-                    this.integrationClientConfiguration =
-                        Array.isArray(cfg?.ice_servers) && cfg.ice_servers.length
-                            ? { iceServers: cfg.ice_servers }
-                            : null;
-                } catch (err) {
-                    this.trace(`babycam/config fetch failed: ${err.message}`);
-                }
-            }
+            const iceServers = this.integrationConfig?.ice_servers;
+            if (Array.isArray(iceServers)) call.clientConfiguration = { iceServers };
         }
-        else if (config.url_type === 'webrtc-camera') {
+        else if (urlType === 'webrtc-camera') {
             const data = await this.hass?.callWS?.({
                 type: 'auth/sign_path',
                 path: '/api/webrtc/ws'
@@ -1670,7 +1669,7 @@ class WebRTCsession {
                 signalingChannel = new Go2RtcSignalingChannel(url);
             }
         }
-        else if (config.url_type === 'whep') {
+        else if (urlType === 'whep') {
             if (config.url) {
                 url = config.url;
                 if (!url.includes('/whep'))
@@ -1678,7 +1677,7 @@ class WebRTCsession {
             }
             signalingChannel = new WhepSignalingChannel(url, WebRTCsession.SIGNALING_TIMEOUT_MS);
         }
-        else if (config.url_type === 'rtsptoweb') {
+        else if (urlType === 'rtsptoweb') {
             url = config.url;
             signalingChannel = new RTSPtoWebSignalingChannel(url, WebRTCsession.SIGNALING_TIMEOUT_MS);
         }
@@ -1773,11 +1772,7 @@ class WebRTCsession {
 
             await signalingChannel.open(WebRTCsession.SIGNALING_TIMEOUT_MS);
             if (signalingChannel.isOpen) {
-                // RTCConfiguration the server advertised during open (hass channel only);
-                // createPeer runs after this and prefers it over the Google-STUN default.
-                call.clientConfiguration = signalingChannel.clientConfiguration
-                    ?? this.integrationClientConfiguration
-                    ?? null;
+                call.clientConfiguration ??= signalingChannel.clientConfiguration;
                 this.trace(`Opened '${url}'`);
             }
             else {
@@ -5593,7 +5588,7 @@ class Go2RtcSignalingChannel extends SignalingChannel {
 }
 
 class HomeAssistantSignalingChannel extends SignalingChannel {
-    // Opt in per card with `url_type: hass` (`url` is then unused). Signals through Home
+    // Selected in Babycam settings or per card with `url_type: hass`. Signals through Home
     // Assistant's native camera WebRTC websocket API (camera/webrtc/get_client_config |
     // offer | candidate), served by the built-in go2rtc integration or any other
     // registered camera WebRTC provider. Rides the card's already-authenticated HA
@@ -5641,6 +5636,7 @@ class HomeAssistantSignalingChannel extends SignalingChannel {
                     () => reject(new Error(`get_client_config timed out after ${timeout}ms`)), timeout))
             ]);
             this.clientConfiguration = response?.configuration ?? null;
+            this.dataChannel = response?.dataChannel;
         } catch (err) {
             this.trace(`get_client_config failed: ${err.message}`);
         }
@@ -5679,7 +5675,13 @@ class HomeAssistantSignalingChannel extends SignalingChannel {
             },
             { resubscribe: false }
         );
-        await this._unsubPromise;
+        try {
+            await this._unsubPromise;
+        } catch (err) {
+            // An unsupported camera can reject the subscription before the first
+            // event. Use the same watchdog delay as other camera errors.
+            this.handleEvent({ type: 'error', code: err.code ?? 'offer', message: err.message });
+        }
     }
 
     async sendCandidate(rtcIceCandidate) {

@@ -16,10 +16,32 @@ from homeassistant.const import CONF_URL
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import CONF_DEV_MODE, CONF_ICE_SERVERS, DEFAULT_ICE_SERVERS, DOMAIN
+from .const import (
+    CONF_DEV_MODE,
+    CONF_ICE_SERVERS,
+    CONF_VIDEO_SOURCE,
+    DEFAULT_ICE_SERVERS,
+    DOMAIN,
+    SOURCE_GO2RTC,
+    SOURCE_HASS,
+)
 
 
-def _schema(default: str | None = None) -> vol.Schema:
+def _source_schema(current: str) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_VIDEO_SOURCE, default=current): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[SOURCE_HASS, SOURCE_GO2RTC],
+                    mode=selector.SelectSelectorMode.LIST,
+                    translation_key=CONF_VIDEO_SOURCE,
+                )
+            )
+        }
+    )
+
+
+def _server_schema(default: str | None = None) -> vol.Schema:
     """Build the server URL form schema."""
     marker = (
         vol.Required(CONF_URL)
@@ -87,17 +109,28 @@ class FlowHandler(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="already_configured")
 
         if user_input is None:
-            return self.async_show_form(step_id="user", data_schema=_schema())
-
-        url = normalize_server_url(user_input[CONF_URL])
-        if url is None:
             return self.async_show_form(
-                step_id="user",
-                data_schema=_schema(user_input[CONF_URL]),
-                errors={CONF_URL: "invalid_url"},
+                step_id="user", data_schema=_source_schema(SOURCE_HASS)
+            )
+        if user_input[CONF_VIDEO_SOURCE] == SOURCE_HASS:
+            return self.async_create_entry(
+                title="Home Assistant", data={CONF_VIDEO_SOURCE: SOURCE_HASS}
+            )
+        return await self.async_step_go2rtc()
+
+    async def async_step_go2rtc(self, user_input=None) -> ConfigFlowResult:
+        if user_input is not None and (
+            url := normalize_server_url(user_input[CONF_URL])
+        ):
+            return self.async_create_entry(
+                title=url, data={CONF_VIDEO_SOURCE: SOURCE_GO2RTC, CONF_URL: url}
             )
 
-        return self.async_create_entry(title=url, data={CONF_URL: url})
+        return self.async_show_form(
+            step_id="go2rtc",
+            data_schema=_server_schema(user_input[CONF_URL] if user_input else None),
+            errors={CONF_URL: "invalid_url"} if user_input is not None else {},
+        )
 
     @staticmethod
     @callback
@@ -116,24 +149,51 @@ class OptionsFlowHandler(OptionsFlow):
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         return self.async_show_menu(
-            step_id="init", menu_options=["go2rtc", "network", "developer"]
+            step_id="init", menu_options=["connection", "network", "developer"]
         )
 
+    async def async_step_connection(self, user_input=None) -> ConfigFlowResult:
+        # All entries created before the source picker used the go2rtc proxy.
+        current = self.entry.data.get(CONF_VIDEO_SOURCE, SOURCE_GO2RTC)
+        if user_input is None:
+            return self.async_show_form(
+                step_id="connection", data_schema=_source_schema(current)
+            )
+        if user_input[CONF_VIDEO_SOURCE] == SOURCE_GO2RTC:
+            return await self.async_step_go2rtc()
+        if current != SOURCE_HASS:
+            # Keep the previous address so switching back needs no retyping.
+            self.hass.config_entries.async_update_entry(
+                self.entry,
+                title="Home Assistant",
+                data={**self.entry.data, CONF_VIDEO_SOURCE: SOURCE_HASS},
+            )
+        return self.async_create_entry(title="", data=dict(self.entry.options))
+
     async def async_step_go2rtc(self, user_input=None) -> ConfigFlowResult:
-        """Keep a custom entry title unless the address changes."""
-        address = self.entry.data[CONF_URL]
+        """Keep a custom entry title unless the connection changes."""
+        address = self.entry.data.get(CONF_URL)
         if user_input is not None:
             address = user_input[CONF_URL]
             if url := normalize_server_url(address):
-                if url != self.entry.data[CONF_URL]:
+                if (
+                    url != self.entry.data.get(CONF_URL)
+                    or self.entry.data.get(CONF_VIDEO_SOURCE) == SOURCE_HASS
+                ):
                     self.hass.config_entries.async_update_entry(
-                        self.entry, title=url, data={**self.entry.data, CONF_URL: url}
+                        self.entry,
+                        title=url,
+                        data={
+                            **self.entry.data,
+                            CONF_VIDEO_SOURCE: SOURCE_GO2RTC,
+                            CONF_URL: url,
+                        },
                     )
                 return self.async_create_entry(title="", data=dict(self.entry.options))
 
         return self.async_show_form(
             step_id="go2rtc",
-            data_schema=_schema(address),
+            data_schema=_server_schema(address),
             errors={CONF_URL: "invalid_url"} if user_input is not None else {},
         )
 

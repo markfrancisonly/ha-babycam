@@ -9,7 +9,7 @@ from homeassistant.components.http import KEY_HASS
 from homeassistant.const import CONF_URL
 from homeassistant.exceptions import HomeAssistantError
 
-import custom_components.babycam as babycam
+from custom_components import babycam
 from custom_components.babycam import (
     CardView,
     async_setup_entry,
@@ -32,9 +32,7 @@ async def _run_in_loop(func: Callable, *args: Any) -> Any:
     return func(*args)
 
 
-def _request(
-    etags: tuple[str, ...] = (), hass: Any | None = None
-) -> SimpleNamespace:
+def _request(etags: tuple[str, ...] = (), hass: Any | None = None) -> SimpleNamespace:
     """Build a minimal aiohttp request for CardView.
 
     ``etags`` mimics aiohttp's parsed ``if_none_match`` (ETag.value strings,
@@ -165,7 +163,7 @@ def test_ws_config_returns_ice_servers() -> None:
         connection,
         {"id": 1, "type": "babycam/config"},
     )
-    assert sent[1] == {"ice_servers": servers}
+    assert sent[1] == {"video_source": "go2rtc", "ice_servers": servers}
 
     # Unconfigured and empty both report None so cards keep their default.
     ws_config(SimpleNamespace(data={}), connection, {"id": 2, "type": "babycam/config"})
@@ -174,7 +172,7 @@ def test_ws_config_returns_ice_servers() -> None:
         connection,
         {"id": 3, "type": "babycam/config"},
     )
-    assert sent[2] == sent[3] == {"ice_servers": None}
+    assert sent[2] == sent[3] == {"video_source": "go2rtc", "ice_servers": None}
 
 
 def test_signaling_url_requires_config_entry() -> None:
@@ -192,7 +190,8 @@ def test_signaling_url_requires_stream_name() -> None:
 
 
 @pytest.mark.asyncio
-async def test_config_entry_owns_services_and_runtime_data() -> None:
+@pytest.mark.parametrize("native", [True, False])
+async def test_config_entry_owns_services_and_runtime_data(native) -> None:
     events = []
     services = FakeServices()
     hass = SimpleNamespace(
@@ -203,9 +202,22 @@ async def test_config_entry_owns_services_and_runtime_data() -> None:
         ),
     )
     entry = FakeConfigEntry()
+    if native:
+        entry.data = {"video_source": "hass"}
 
     assert await async_setup_entry(hass, entry) is True
-    assert hass.data[DOMAIN][CONF_URL] == "ws://go2rtc:1984"
+    sent = {}
+    connection = SimpleNamespace(
+        send_result=lambda msg_id, result: sent.update({msg_id: result})
+    )
+    ws_config(hass, connection, {"id": 1, "type": "babycam/config"})
+    if native:
+        assert sent[1] == {"video_source": "hass"}
+        with pytest.raises(HomeAssistantError, match="not configured"):
+            signaling_url(hass, "porch")
+    else:
+        assert sent[1] == {"video_source": "go2rtc", "ice_servers": DEFAULT_ICE_SERVERS}
+        assert hass.data[DOMAIN][CONF_URL] == "ws://go2rtc:1984"
     # No configured value -> the default STUN entry is advertised to cards.
     assert hass.data[DOMAIN][CONF_ICE_SERVERS] == DEFAULT_ICE_SERVERS
     assert entry.listener is not None

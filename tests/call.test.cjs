@@ -15,7 +15,7 @@ function camera() {
         RTCPeerConnection: class { constructor() { opened.push('peer'); } },
     });
     window.isSecureContext = true;
-    hass.callWS = async () => ({ path: '/test' });
+    hass.callWS = async ({ type }) => type === 'babycam/config' ? { ice_servers: [] } : { path: '/test' };
     hass.hassUrl = path => 'https://ha.test' + path;
     const session = new Session('test', hass, {
         entity: 'camera.test', microphone: true, video: true, audio: true, url_type: 'webrtc-babycam',
@@ -37,10 +37,14 @@ test('mic off takes effect during setup and late HA signing cannot reopen a clos
     const { session, grant, track, opened, hass } = camera();
     const signing = Promise.withResolvers();
     const requested = Promise.withResolvers();
-    hass.callWS = () => { requested.resolve(); return signing.promise; };
+    hass.callWS = async ({ type }) => {
+        if (type === 'babycam/config') return { video_source: 'go2rtc' };
+        requested.resolve(type);
+        return signing.promise;
+    };
     grant();
     const pending = session.startCall();
-    await requested.promise;
+    assert.equal(await requested.promise, 'auth/sign_path');
     assert.equal(track.stopped, false);
     session.microphone = false;
     assert.equal(track.stopped, true);
@@ -69,4 +73,156 @@ test('turning the microphone off during a prompt works even if storage is read-o
     await pending;
     assert.equal(session.microphone, false);
     assert.equal(track.stopped, true);
+});
+
+test('closing while the video source loads prevents signing and opening either transport', async () => {
+    const { session, grant, hass, opened } = camera();
+    const config = Promise.withResolvers();
+    const requested = Promise.withResolvers();
+    const requests = [];
+    hass.callWS = ({ type }) => {
+        requests.push(type);
+        requested.resolve();
+        return config.promise;
+    };
+    grant();
+    const pending = session.startCall();
+    await requested.promise;
+    await session.terminate();
+    config.resolve({ video_source: 'go2rtc' });
+    assert.equal(await pending, null);
+    assert.deepEqual(requests, ['babycam/config']);
+    assert.deepEqual(opened, []);
+});
+
+const nativeIce = [{ urls: 'stun:ha.test' }];
+const proxyIce = [{ urls: 'stun:proxy.test' }];
+
+function signaling(config) {
+    const requests = [];
+    const sockets = [];
+    const { Session, hass } = dashboard({
+        setTimeout: (...args) => setTimeout(...args).unref(),
+        WebSocket: class extends EventTarget {
+            static OPEN = 1;
+            constructor(url) {
+                super();
+                sockets.push(new URL(url));
+                queueMicrotask(() => {
+                    this.readyState = 1;
+                    this.dispatchEvent(new Event('open'));
+                });
+            }
+            close() { this.readyState = 3; }
+        },
+        RTCPeerConnection: class {
+            constructor({ iceServers }) { this.iceServers = iceServers; }
+            addTransceiver() {}
+            createDataChannel(label) { this.dataChannel = label; }
+            async createOffer() { return { type: 'offer', sdp: 'local-sdp' }; }
+            async setLocalDescription() {}
+            async setRemoteDescription(answer) { this.remoteDescription = structuredClone(answer); }
+            async addIceCandidate(candidate) { this.candidate = structuredClone(candidate); }
+            close() {}
+        },
+    });
+    hass.hassUrl = path => 'https://ha.test' + path;
+    hass.callWS = async message => {
+        requests.push(structuredClone(message));
+        if (message.type === 'babycam/config') return config;
+        if (message.type === 'camera/webrtc/get_client_config') {
+            return { configuration: { iceServers: nativeIce }, dataChannel: 'camera-controls' };
+        }
+        if (message.type === 'auth/sign_path') return { path: message.path + '?authSig=test' };
+    };
+    function session(options = {}) {
+        const card = { entity: 'camera.front', video: true, stream: 'front hd', url_type: 'webrtc-babycam', ...options };
+        return new Session(Session.key(card), hass, card);
+    }
+    return { hass, session, requests, sockets };
+}
+
+test('native video negotiates on the HA entity and exchanges candidates without a signed socket', async () => {
+    const { hass, session, requests, sockets } = signaling({ video_source: 'hass' });
+    const camera = session();
+    let receive, subscription;
+    let unsubscribed = false;
+    hass.connection.subscribeMessage = async (handler, message, options) => {
+        receive = handler;
+        subscription = structuredClone({ message, options });
+        return () => { unsubscribed = true; };
+    };
+    const { peerConnection: peer } = await camera.startCall();
+    assert.deepEqual(peer.iceServers, nativeIce);
+    assert.equal(peer.dataChannel, 'camera-controls');
+    await peer.onnegotiationneeded();
+    assert.deepEqual(subscription, {
+        message: { type: 'camera/webrtc/offer', entity_id: 'camera.front', offer: 'local-sdp' },
+        options: { resubscribe: false },
+    });
+    const local = { candidate: 'local', sdpMid: '0' };
+    peer.onicecandidate({ candidate: local });
+    assert.deepEqual(requests, [
+        { type: 'babycam/config' },
+        { type: 'camera/webrtc/get_client_config', entity_id: 'camera.front' },
+    ]);
+    receive({ type: 'session', session_id: 'test-session' });
+    assert.deepEqual(requests.at(-1), {
+        type: 'camera/webrtc/candidate', entity_id: 'camera.front', session_id: 'test-session', candidate: local,
+    });
+    receive({ type: 'candidate', candidate: { candidate: 'remote' } });
+    assert.equal(peer.candidate, undefined);
+    receive({ type: 'answer', answer: 'remote-sdp' });
+    await new Promise(setImmediate);
+    assert.deepEqual(peer.remoteDescription, { type: 'answer', sdp: 'remote-sdp' });
+    assert.deepEqual(peer.candidate, { candidate: 'remote', sdpMid: '0' });
+    await camera.terminate();
+    assert.equal(unsubscribed, true);
+    assert.deepEqual(sockets, []);
+});
+
+test('a rejected native offer reports the camera error and waits for the watchdog', async () => {
+    const { hass, session } = signaling({ video_source: 'hass' });
+    const camera = session();
+    let restarts = 0;
+    camera.restartCall = () => { restarts++; };
+    hass.connection.subscribeMessage = async () => { throw new Error('Camera unavailable'); };
+    const call = await camera.startCall();
+    await call.peerConnection.onnegotiationneeded();
+    assert.equal(camera.status, 'error');
+    assert.match(camera.lastError, /Camera unavailable/);
+    assert.equal(call.signalingChannel.isOpen, false);
+    assert.equal(restarts, 0);
+    await camera.terminate();
+});
+
+test('an explicit HA card bypasses the external go2rtc default on the same dashboard', async () => {
+    const { session, requests, sockets } = signaling({ video_source: 'go2rtc', ice_servers: proxyIce });
+    const native = session({ url_type: 'hass', ice_servers: [] });
+    const proxy = session();
+    const nativeCall = await native.startCall();
+    assert.deepEqual(nativeCall.peerConnection.iceServers, []);
+    assert.deepEqual(requests, [{ type: 'camera/webrtc/get_client_config', entity_id: 'camera.front' }]);
+    const proxyCall = await proxy.startCall();
+    assert.deepEqual(proxyCall.peerConnection.iceServers, proxyIce);
+    assert.equal(proxyCall.peerConnection.dataChannel, undefined);
+    assert.deepEqual(requests.slice(1), [
+        { type: 'babycam/config' },
+        { type: 'auth/sign_path', path: '/api/babycam/ws' },
+    ]);
+    assert.equal(sockets.length, 1);
+    assert.equal(sockets[0].origin, 'wss://ha.test');
+    assert.equal(sockets[0].pathname, '/api/babycam/ws');
+    assert.equal(sockets[0].searchParams.get('authSig'), 'test');
+    assert.equal(sockets[0].searchParams.get('entity'), 'front hd');
+    await Promise.all([native.terminate(), proxy.terminate()]);
+});
+
+test('an older integration advertising only ICE servers still proxies the named stream', async () => {
+    const { session, sockets } = signaling({ ice_servers: proxyIce });
+    const proxy = session();
+    const call = await proxy.startCall();
+    assert.deepEqual(call.peerConnection.iceServers, proxyIce);
+    assert.equal(sockets[0].searchParams.get('entity'), 'front hd');
+    await proxy.terminate();
 });

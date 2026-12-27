@@ -1,4 +1,4 @@
-"""Tests for Babycam URL validation."""
+"""Tests for Babycam setup, video sources and connection settings."""
 
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from custom_components.babycam.config_flow import (
+    FlowHandler,
     OptionsFlowHandler,
     normalize_server_url,
 )
@@ -40,6 +41,28 @@ def test_reject_invalid_server_url(value: str) -> None:
     assert normalize_server_url(value) is None
 
 
+@pytest.mark.asyncio
+async def test_setup_offers_home_assistant_without_a_url():
+    flow = FlowHandler()
+    flow._async_current_entries = Mock(return_value=[])
+    picker = await flow.async_step_user()
+    assert picker["data_schema"]({}) == {"video_source": "hass"}
+    result = await flow.async_step_user({"video_source": "hass"})
+    assert result["data"] == {"video_source": "hass"}
+
+
+@pytest.mark.asyncio
+async def test_external_setup_requires_a_valid_server():
+    flow = FlowHandler()
+    flow._async_current_entries = Mock(return_value=[])
+    form = await flow.async_step_user({"video_source": "go2rtc"})
+    assert form["step_id"] == "go2rtc"
+    invalid = await flow.async_step_go2rtc({"url": "https://example.com"})
+    assert invalid["errors"] == {"url": "invalid_url"}
+    result = await flow.async_step_go2rtc({"url": "ws://frigate:1984/api/ws"})
+    assert result["data"] == {"video_source": "go2rtc", "url": "ws://frigate:1984"}
+
+
 @pytest.fixture
 def flow():
     entry = SimpleNamespace(
@@ -69,7 +92,7 @@ def flow():
 @pytest.mark.asyncio
 async def test_options_are_independent(flow):
     assert (await flow.async_step_init())["menu_options"] == [
-        "go2rtc",
+        "connection",
         "network",
         "developer",
     ]
@@ -85,8 +108,42 @@ async def test_options_are_independent(flow):
     update.assert_called_once_with(
         flow.entry,
         title="wss://new.example.com",
-        data={**flow.entry.data, "url": "wss://new.example.com"},
+        data={
+            **flow.entry.data,
+            "video_source": "go2rtc",
+            "url": "wss://new.example.com",
+        },
     )
+
+
+@pytest.mark.asyncio
+async def test_switching_sources_keeps_existing_frigate_address_and_settings(flow):
+    previous = dict(flow.entry.data)
+    picker = await flow.async_step_connection()
+    assert picker["data_schema"]({}) == {"video_source": "go2rtc"}
+    update = flow.hass.config_entries.async_update_entry
+    native = await flow.async_step_connection({"video_source": "hass"})
+    assert native["data"] == flow.entry.options
+    assert update.call_args.kwargs["data"] == {**previous, "video_source": "hass"}
+    flow.entry.data = update.call_args.kwargs["data"]
+    update.reset_mock()
+    external = await flow.async_step_connection({"video_source": "go2rtc"})
+    assert external["data_schema"]({}) == {"url": "ws://frigate:1984"}
+    update.assert_not_called()
+    await flow.async_step_go2rtc(external["data_schema"]({}))
+    assert update.call_args.kwargs["data"] == {**previous, "video_source": "go2rtc"}
+
+
+@pytest.mark.asyncio
+async def test_native_install_can_add_external_server_later(flow):
+    flow.entry.data = {"video_source": "hass"}
+    form = await flow.async_step_connection({"video_source": "go2rtc"})
+    assert form["step_id"] == "go2rtc"
+    await flow.async_step_go2rtc({"url": "wss://cctv.example.com/live/webrtc"})
+    assert flow.hass.config_entries.async_update_entry.call_args.kwargs["data"] == {
+        "video_source": "go2rtc",
+        "url": "wss://cctv.example.com/live/webrtc",
+    }
 
 
 @pytest.mark.asyncio

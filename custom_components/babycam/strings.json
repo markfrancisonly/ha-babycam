@@ -2,18 +2,25 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect Babycam to go2rtc",
-        "description": "go2rtc is a server that lets your browser play live video from your cameras. You can use Frigate’s built-in go2rtc server or run one separately. Babycam requests each live stream through Home Assistant, so enter the address Home Assistant uses to reach go2rtc.",
+        "title": "How should Babycam play live video?",
+        "description": "Choose **Home Assistant** if your cameras already use its built-in WebRTC feature. You can finish setup without a server address.\n\nChoose **Frigate or another go2rtc server** if you’ve set up named camera streams there. You’ll enter the server address next.",
         "data": {
-          "url": "WebSocket address"
+          "video_source": "Video source"
+        }
+      },
+      "go2rtc": {
+        "title": "Connect to go2rtc",
+        "description": "go2rtc takes video from your cameras and sends it to your browser in a format it can play. Frigate has a built-in go2rtc server. You can also run go2rtc separately.\n\nEnter the address Home Assistant uses to reach go2rtc.\n\n- **Frigate** — If both containers share a Docker network on the same machine, try `ws://frigate:1984`.\n- **Reverse proxy** — Include the path, for example `wss://cctv.example.com/live/webrtc`.",
+        "data": {
+          "url": "go2rtc server address"
         },
         "data_description": {
-          "url": "For Frigate on the same Docker host, try ws://frigate:1984. For a reverse proxy, include its path, as in wss://cctv.example.com/live/webrtc. Omit /api/ws."
+          "url": "Start with ws:// or wss://. Leave off /api/ws and the camera name."
         }
       }
     },
     "error": {
-      "invalid_url": "Enter a ws:// or wss:// address without a query or fragment."
+      "invalid_url": "Enter an address starting with ws:// or wss://. Remove any ? or # and everything that follows it."
     },
     "abort": {
       "already_configured": "Babycam is already set up. Open its settings to change the server."
@@ -24,24 +31,31 @@
       "init": {
         "title": "Babycam settings",
         "menu_options": {
-          "go2rtc": "go2rtc connection",
+          "connection": "Live video source",
           "network": "STUN and TURN servers",
           "developer": "Developer mode"
         }
       },
-      "go2rtc": {
-        "title": "go2rtc connection",
-        "description": "go2rtc is a server that lets your browser play live video from your cameras. You can use Frigate’s built-in go2rtc server or run one separately. Babycam requests each live stream through Home Assistant, so enter the address Home Assistant uses to reach go2rtc.",
+      "connection": {
+        "title": "How should Babycam play live video?",
+        "description": "Choose **Home Assistant** if your cameras already use its built-in WebRTC feature. You can finish setup without a server address.\n\nChoose **Frigate or another go2rtc server** if you’ve set up named camera streams there. You’ll enter the server address next.",
         "data": {
-          "url": "WebSocket address"
+          "video_source": "Video source"
+        }
+      },
+      "go2rtc": {
+        "title": "Connect to go2rtc",
+        "description": "go2rtc takes video from your cameras and sends it to your browser in a format it can play. Frigate has a built-in go2rtc server. You can also run go2rtc separately.\n\nEnter the address Home Assistant uses to reach go2rtc.\n\n- **Frigate** — If both containers share a Docker network on the same machine, try `ws://frigate:1984`.\n- **Reverse proxy** — Include the path, for example `wss://cctv.example.com/live/webrtc`.",
+        "data": {
+          "url": "go2rtc server address"
         },
         "data_description": {
-          "url": "For Frigate on the same Docker host, try ws://frigate:1984. For a reverse proxy, include its path, as in wss://cctv.example.com/live/webrtc. Omit /api/ws."
+          "url": "Start with ws:// or wss://. Leave off /api/ws and the camera name."
         }
       },
       "network": {
         "title": "STUN and TURN servers",
-        "description": "STUN helps browsers connect directly. TURN relays media when a direct connection fails. Cards use these servers unless they set their own `ice_servers`.\n\n**Current servers**\n\n{servers}",
+        "description": "These settings help browsers reach a go2rtc server from another network. Home Assistant manages its own connections when you use built-in WebRTC.\n\n**Current servers**\n\n{servers}",
         "menu_options": {
           "server": "Add a server",
           "edit": "Edit a server",
@@ -86,10 +100,18 @@
       }
     },
     "error": {
-      "invalid_url": "Enter a ws:// or wss:// address without a query or fragment.",
+      "invalid_url": "Enter an address starting with ws:// or wss://. Remove any ? or # and everything that follows it.",
       "invalid_ice_url": "Enter a host after stun:, stuns:, turn: or turns:. Use one address per line.",
       "confirm_password": "The address or username changed. Enter the password again or select Remove saved password.",
       "clear_or_replace": "Enter a new password or remove the saved one. Choose only one."
+    }
+  },
+  "selector": {
+    "video_source": {
+      "options": {
+        "hass": "Home Assistant (built-in WebRTC)",
+        "go2rtc": "Frigate or another go2rtc server"
+      }
     }
   }
 }

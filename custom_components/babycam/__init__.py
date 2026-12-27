@@ -27,12 +27,15 @@ from .const import (
     CARD_URL,
     CONF_DEV_MODE,
     CONF_ICE_SERVERS,
+    CONF_VIDEO_SOURCE,
     DEFAULT_ICE_SERVERS,
     DOMAIN,
     EVENT_CLOSE,
     EVENT_OPEN,
     SERVICE_CLOSE,
     SERVICE_OPEN,
+    SOURCE_GO2RTC,
+    SOURCE_HASS,
 )
 
 if TYPE_CHECKING:
@@ -96,14 +99,18 @@ def ws_config(
     connection: websocket_api.ActiveConnection,
     msg: dict,
 ) -> None:
-    """Return integration-level client configuration for the card.
-
-    Cards slot these ICE servers into the advertised-configuration slot,
-    below an explicit per-card ``ice_servers``.
-    """
+    """Tell cards which signaling path to use, without exposing the go2rtc URL."""
     data = hass.data.get(DOMAIN) or {}
+    if data.get(CONF_VIDEO_SOURCE) == SOURCE_HASS:
+        # Home Assistant provides its own ICE configuration for each camera.
+        connection.send_result(msg["id"], {CONF_VIDEO_SOURCE: SOURCE_HASS})
+        return
     connection.send_result(
-        msg["id"], {"ice_servers": data.get(CONF_ICE_SERVERS) or None}
+        msg["id"],
+        {
+            CONF_VIDEO_SOURCE: SOURCE_GO2RTC,
+            CONF_ICE_SERVERS: data.get(CONF_ICE_SERVERS) or None,
+        },
     )
 
 
@@ -182,9 +189,11 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up the single Babycam config entry."""
+    source = entry.data.get(CONF_VIDEO_SOURCE, SOURCE_GO2RTC)
     hass.data[DOMAIN] = {
         "entry_id": entry.entry_id,
-        CONF_URL: entry.data[CONF_URL],
+        CONF_VIDEO_SOURCE: source,
+        CONF_URL: entry.data.get(CONF_URL) if source == SOURCE_GO2RTC else None,
         CONF_ICE_SERVERS: entry.data.get(CONF_ICE_SERVERS) or DEFAULT_ICE_SERVERS,
         CONF_DEV_MODE: entry.options.get(CONF_DEV_MODE, False),
     }
@@ -233,8 +242,6 @@ def signaling_url(hass: HomeAssistant, entity: str) -> str:
 
     query = urlencode({"src": entity})
     return f"{data[CONF_URL]}/api/ws?{query}"
-
-
 
 
 class WebSocketView(HomeAssistantView):

@@ -7,6 +7,10 @@ DOMAIN: Final = "babycam"
 CARD_FILENAME: Final = "webrtc-babycam.js"
 CARD_URL: Final = f"/{DOMAIN}/{CARD_FILENAME}"
 
+CONF_VIDEO_SOURCE: Final = "video_source"
+SOURCE_HASS: Final = "hass"
+SOURCE_GO2RTC: Final = "go2rtc"
+
 # Option: serve the card live from disk instead of the startup snapshot.
 CONF_DEV_MODE: Final = "dev_mode"
 
