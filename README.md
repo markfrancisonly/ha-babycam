@@ -1,275 +1,432 @@
 # WebRTC Babycam
 
-WebRTC Babycam is a Home Assistant dashboard card and integration for
-continuous camera monitoring. It uses WebRTC for low-latency video and audio.
+Watch a live camera on a Home Assistant dashboard, open a snapshot in fullscreen,
+or keep listening while you move between views. Babycam includes a dashboard
+card and an integration that connects it to go2rtc.
 
-## Why continuous monitoring needs different playback behavior
+A quiet room and a frozen picture can look identical. Babycam checks for
+fresh video frames or incoming audio packets. A pulsing dot shows recent
+activity. If playback stalls, the dot fades and Babycam tries to reconnect.
+A snapshot can keep the camera in view while video starts or recovers.
 
-A quiet room and a frozen video can look identical. When you use a camera
-as a baby monitor, you need to know whether the picture is still updating.
-If the connection drops, the feed should recover without a page reload.
+[First camera](#add-your-first-camera) · [Camera grid](#open-a-live-camera-from-a-snapshot-grid) ·
+[Background audio](#background-mode-and-the-dock) · [Doorbell popup](#show-a-doorbell-popup) ·
+[PTZ and shortcuts](#control-a-camera-and-a-light) · [Card options](#card-options)
 
-**Playback and pause.** By default, an HTML `<video>` element waits for the
-viewer or the page to start playback. The browser also honors a pause until
-the viewer or the page resumes playback. Babycam starts live video automatically,
-hides the native controls, and resumes unexpected pauses. With the default
-settings, a stray tap won't stop the feed.
-
-**Connection loss.** A browser can report that a WebRTC connection failed,
-but the page has to decide when to reconnect. Babycam checks for new video
-frames or incoming audio packets. The pulsing dot shows recent playback
-activity. If playback stalls, the dot fades and the card keeps trying to
-reconnect while monitoring is active. It requests fresh camera snapshots
-while waiting for video, if the camera provides them.
-
-**Sound on startup.** Browsers often allow muted video to start automatically
-but require a tap or click before playing sound. Babycam starts muted by
-default. Set `muted: false` to request sound on startup. If the browser
-blocks it, video starts muted and you can tap the volume icon to unmute.
-
-**Background audio.** Enable [background mode](#background-mode--the-dock)
-to keep listening when the card is offscreen. The browser or operating system
-can still suspend playback when you switch apps or lock the screen.
-
-## Features
-
-- Video, audio, or both, with optional two-way talk
-- Snapshot tiles and live fullscreen popups
-- Pan, tilt, and zoom controls and Home Assistant service shortcuts
-- Frame rate and bandwidth statistics (`Shift+S`) and a debug log (`Shift+D`)
+<!-- ha-marketplace:exclude-start -->
 
 ## Installation
 
-### HACS
+### Home Assistant Marketplace
 
-1. In HACS, add `https://github.com/markfrancisonly/ha-babycam` as a custom
-   **Integration** repository, then install **WebRTC Babycam**.
-2. Restart Home Assistant.
-3. Add **Babycam** under Settings → Devices & services → Add integration. Enter
-   a go2rtc websocket base address reachable from Home Assistant, such as
-   `ws://go2rtc-host:1984` (do not add
-   `/api/ws`).
+[![Open WebRTC Babycam in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=markfrancisonly&repository=ha-babycam&category=integration)
 
-For a manual install, copy `custom_components/babycam` to
-`config/custom_components/babycam`, restart Home Assistant, and complete step 3.
+1. Open the button above as a Home Assistant administrator. The Marketplace
+   button requires Home Assistant 2026.11 or later.
+2. Connect GitHub if prompted, then add **markfrancisonly/ha-babycam** as a
+   custom **Integration** repository and select **Install**.
+3. Restart Home Assistant if prompted, then [connect go2rtc](#connect-go2rtc).
 
-The integration bundles the card: it serves `webrtc-babycam.js` itself and
-registers it as a dashboard resource automatically. The card is served with
-`Cache-Control: no-cache` and validators, so a plain dashboard reload always
-picks up an updated card (a cheap 304 when nothing changed) — no version
-query, no Home Assistant restart, no `www` copy, and no manual resource
-entry.
+You can also use **Settings → Marketplace → Add from link** and paste
+`https://github.com/markfrancisonly/ha-babycam`.
 
-### Upgrading from the frontend-only card
+<details>
+<summary>HACS or manual installation</summary>
 
-Remove the old `/local/webrtc-babycam.js` dashboard resource after installing
-the integration, and remove any separately copied `www/webrtc-babycam.js` file.
-Keeping both resources can load two versions of the card. Existing card YAML
-continues to work; when using the default `url_type: webrtc-babycam`, remove the
-per-card `url` because the integration now owns the go2rtc server address.
+Choose one installation method. Babycam supports Home Assistant 2026.7 or later.
 
-If your dashboards are in **YAML mode**, resources are user-managed — add it
-yourself (the integration logs the exact line at startup):
+- **HACS** — Open **Custom repositories**, add
+  `https://github.com/markfrancisonly/ha-babycam` as an **Integration**,
+  then download **WebRTC Babycam**.
+- **Manual** — Copy the `custom_components/babycam` directory from this
+  repository into `config/custom_components/`.
+
+Restart Home Assistant, then continue with setup.
+
+</details>
+
+<!-- ha-marketplace:exclude-end -->
+
+## Connect go2rtc
+
+You need a running go2rtc server with a working camera stream. If you use
+Frigate, you can use its built-in go2rtc server. Find the camera's stream
+name in the `streams` section of your go2rtc configuration.
+
+1. If setup didn't open after installation, go to **Settings → Devices &
+   services → Add integration** and select **Babycam**.
+2. Enter the WebSocket address that **Home Assistant** can reach, such as
+   `wss://cameras.example.com`. For containers on the same host, an address
+   such as `ws://frigate:1984` also works. Include any reverse proxy path
+   prefix. Babycam adds `/api/ws` and the stream name.
+3. Save and reload your dashboard. Babycam registers the card automatically
+   on dashboards managed through the UI.
+
+<details>
+<summary>YAML resources, updates and migration from the standalone card</summary>
+
+If you manage dashboard resources in YAML, copy the versioned URL from the
+Babycam startup log into your existing `lovelace.resources` list. The
+entry looks like this, with your own version in place of `VERSION`.
 
 ```yaml
-resources:
-  - url: /babycam/webrtc-babycam.js
-    type: module
+lovelace:
+  resources:
+    - url: /babycam/webrtc-babycam.js?v=VERSION
+      type: module
 ```
 
-To confirm which version is actually running, check the browser console
-banner, or enable the debug overlay (`Shift+D` or `?debug`) on any card: the
-first log line shows the loaded version.
- 
-## Configuration
+Remove the old `/local/webrtc-babycam.js` resource and any standalone
+`www/webrtc-babycam.js` copy. Loading both can register the wrong version.
+With the default connection, remove any per-card `url`.
 
-| **Name** | **Type** | **Default** | **Supported Options** | **Description** |
-|----------|----------|-------------|----------------------|----------------|
-| **entity** | `string` | **Required** | Camera entity ID (or go2rtc stream name) | The camera's identity: name, snapshots (`entity_picture`), more-info — and, unless `stream` is set, also the stream passed to go2rtc. |
-| **stream** | `string` | (optional) | Any go2rtc stream name | Play this go2rtc stream instead of `entity` — e.g. a lower-resolution transcode for tablets — while `entity` keeps supplying the identity and snapshots. Ignored by `url_type: hass` (the native path streams the entity itself). |
-| **url** | `string` | (optional) | Any valid HTTP(s) or WebSocket URL | Not used by the default integration proxy. Required only for direct `go2rtc`, `webrtc-camera`, `whep`, or `rtsptoweb` transports. |
-| **url_type** | `string` | `"webrtc-babycam"` | `"webrtc-babycam"`, `"hass"`, `"go2rtc"`, `"webrtc-camera"`, `"whep"`, `"rtsptoweb"` | Determines which signaling approach/class is used. |
-| **video** | `boolean` | `true` | `true`, `false` | Enable (receive) video track. If `false`, video is disabled (audio-only or still images). |
-| **audio** | `boolean` | `true` | `true`, `false` | Enable (receive) audio track. If `false`, audio is disabled entirely. |
-| **start** | `string` | `live` | `live`, `image` | `image` starts with snapshots and keeps a separate session from live cards. A tap refreshes the snapshot by default. Use `go_live` or `toggle_live` to start playback in the tile. Only `start: image` cards can switch back to snapshots. |
-| **muted** | `boolean` | `true` | `true`, `false` | Mute the player element on load. If `false`, the player attempts to play with audio enabled, but browsers often require user interaction to unmute. |
-| **microphone** | `boolean` | `false` | `true`, `false` | Enable *two-way audio* from the user’s microphone to the camera feed if the browser permits. |
-| **background** | `boolean` | `false` | `true`, `false` | Keep audio playing while the card is offscreen when the browser allows it. |
-| **fit** | `string` | `both` | `both`, `width`, `height` | Fullscreen-overlay framing. Media always keeps its own aspect ratio, centered; `fit` picks the axis it must fill — `both` letterboxes (contain), `width`/`height` fill that axis and crop the other symmetrically from the center. `babycam.open` accepts the same key per call. |
-| **fullscreen** | `string` | (optional)  | `"video"`, `null` | `"video"` opens a live overlay while a snapshot tile stays on snapshots. Omit it to keep the tile's current mode in fullscreen. |
-| **debug** | `boolean` | `false` | `true`, `false` | Enables verbose logging. Shows a translucent debug panel capturing debug/tracing messages. |
-| **stats** | `boolean` | `false` | `true`, `false` | Enables measurement and display of streaming stats (e.g., framerate, bandwidth). |
-| **allow_background** | `boolean` | `false` | `true`, `false` | If `true`, allows toggling the “pin” icon to enable background mode. |
-| **background_muted_grace** | `number` | `60000` | Milliseconds | How long a hidden background stream may stay autoplay-muted before it is parked (stopped, resumable from the dock). |
-| **background_mute_policy** | `string` | `"park"` | `"park"`, `"keep"` | `"keep"` preserves the old behavior of streaming muted audio forever while hidden. |
-| **background_video** | `string` | `"shed"` | `"shed"`, `"keep"` | `"shed"` renegotiates background calls audio-only while no card is visible (video restored on return); auto-falls back to `"keep"` if the source rejects audio-only offers. |
-| **background_timeout** | `number` | `0` | Minutes (`0` = off) | Optional TTL: parks a background stream this long after the last user interaction (never silently — the dock shows it as paused and one tap resumes). |
-| **dock** | `boolean` | `true` | `true`, `false` | `false` hides this camera from the minimized background dock (e.g. kiosk setups). |
-| **allow_mute** | `boolean` | `true` | `true`, `false` | If `false`, prevents toggling the mute/unmute icon in the UI. |
-| **allow_pause** | `boolean` | `false` | `true`, `false` | If `true`, allows pausing/resuming the stream with a pause icon. |
-| **allow_microphone** | `boolean` | `false` | `true`, `false` | If `true`, the user can turn on/off the microphone during the session for two-way audio. |
-| **fps** | `number` | (optional) | Any numeric FPS value | A numeric hint for frames per second (FPS) used to estimate "render quality" in stats. If `null`, auto-detects FPS. |
-| **ice_servers** | `array` | (optional) | Array of `RTCIceServer` objects, or `[]` | Replaces the built-in Google STUN default. Use `[]` on LAN-only setups (host candidates suffice; nothing contacts Google), or supply your own STUN/TURN servers for remote access. |
-| **image_url** | `string` | (optional)  | Any valid image URL | Custom URL for still snapshots when video is not playing. |
-| **image_entity** | `string` | (optional)  | Any entity with an `entity_picture` (camera, image, ...) | Fetch still snapshots from this entity instead of `entity`. Poster priority: `image_entity` → `entity` → `image_url`. |
-| **actions** | `object` | (optional) | Per-context gesture map | Configurable gestures: `actions.<context>.<gesture>` where context ∈ `image` \| `live` \| `fullscreen` and gesture ∈ `tap` \| `double_tap` \| `hold` (+ `swipe`, any direction, fullscreen only). Verbs: `fetch_image`, `go_live`, `go_image`, `toggle_live`, `fullscreen`, `toggle_fullscreen`, `fullscreen_live`, `close`, `toggle_mute`, `controls`, `more_info`, `none`, or a standard HA action object (`{action: perform-action \| navigate \| url \| more-info, ...}`). Defaults — image/paused: tap `fetch_image`, double_tap `fullscreen`, hold `fullscreen`; live: tap `toggle_live`, double_tap `fullscreen`, hold `toggle_mute`; fullscreen: tap/double_tap/swipe `close`. Taps pay a ~280 ms disambiguation delay only in contexts where a double_tap is configured. |
-| **image_interval** | `number` | `3000` (default) | Any numeric value in milliseconds | Interval (in ms) for fetching a new still image when video is not playing. |
-| **image_expiry** | `number` | `15000` (default) | Any numeric value in milliseconds | Time (in ms) before an image is considered expired or blurred. |
-| **ptz** | `object` | (optional)  | PTZ service call object | Specifies *Pan/Tilt/Zoom* service calls. Example: `{ service: 'camera.ptz', data_up: {...} }`. |
-| **style** | `string` | (optional)  | CSS string | Custom CSS block injected into the card’s Shadow DOM (e.g., for styling icons or layout). |
-| **shortcuts** | `object` | (optional)  | Service shortcut object or array | Object/array of shortcut buttons that run HA services when clicked. Example: `{ services: [ { icon: 'mdi:lightbulb', service: 'light.turn_on' } ] }`. |
+Normally Home Assistant loads the bundled JavaScript at startup. After an
+update, restart Home Assistant and reload the dashboard. For YAML resources,
+update the versioned URL too. Press **Shift+D** to check the loaded version.
 
+</details>
 
-### Usage
+## Add your first camera
 
-Create a card in Lovelace:
+Open the dashboard in **Edit** mode, choose **Add card → Manual**, paste the
+following YAML and replace the two camera names. Save and exit edit mode.
 
 ```yaml
 type: custom:webrtc-babycam
-entity: camera.living_room
-audio: true
-video: true
-muted: false
-microphone: false
+entity: camera.porch
+stream: porch
+```
+
+- `entity` is the Home Assistant camera ID. Babycam uses it for the name,
+  snapshots and more-info dialog.
+- `stream` is the exact name in go2rtc. If it matches the full entity ID
+  (including `camera.`), you can omit the line.
+
+You should see live video with a pulsing dot. Move the mouse over the
+picture and click the speaker, or press and hold live video to toggle
+sound. Double-click or double-tap to fill the dashboard. Tap the picture
+or swipe to close.
+
+### Why playback behaves this way
+
+A browser normally waits for the page or viewer to start a video and
+respects a pause until something resumes it. A failed WebRTC connection
+also needs the page to initiate recovery. Babycam starts playback, hides
+native playback controls and resumes unexpected pauses. A single tap on
+a standard live card leaves monitoring running.
+
+Browsers often allow muted autoplay but require a click or tap before they
+play sound. Babycam starts muted. Add `muted: false` to request sound at
+startup. If the browser blocks it, the video can still start muted.
+**Check that you can hear the camera.** The dot indicates stream activity
+even when your speakers are muted.
+
+## Open a live camera from a snapshot grid
+
+Paste this as one **Manual** card. It uses Home Assistant's built-in grid.
+Both cameras show refreshing stills until you click or tap one. Only the
+selected camera opens live, and closing the overlay returns you to the grid.
+
+```yaml
+type: grid
+columns: 2
+square: false
+cards:
+  - type: custom:webrtc-babycam
+    entity: camera.porch
+    stream: porch
+    aspect_ratio: "16 / 9"
+    start: image
+    actions:
+      paused:
+        tap: fullscreen_live
+        double_tap: none
+  - type: custom:webrtc-babycam
+    entity: camera.garage
+    stream: garage
+    aspect_ratio: "16 / 9"
+    start: image
+    actions:
+      paused:
+        tap: fullscreen_live
+        double_tap: none
+```
+
+`start: image` puts the tile in the **paused** gesture context. Its default
+tap refreshes the snapshot. Here `fullscreen_live` opens video instead,
+and `double_tap: none` makes the first tap immediate. Use `tap: go_live`
+to play in the tile instead. A tap on that live tile returns to snapshots.
+
+## Background mode and the dock
+
+To listen to a camera while checking another dashboard view, start with
+a live card that lets you pin the audio.
+
+```yaml
+type: custom:webrtc-babycam
+entity: camera.porch
+stream: porch
 allow_background: true
 ```
 
+1. **Listen.** Move the mouse over the video and click the speaker. On a
+   touchscreen, press and hold the live picture. Check that you hear audio.
+2. **Pin.** Repeat the same action once. The speaker changes to a pin.
+   Another press unpins and mutes the camera.
+3. **Leave the view.** Open another Home Assistant view in the same tab.
+   When the pinned camera is offscreen, a small dock appears at the bottom
+   center. Select it to see your cameras. The dock hides in fullscreen.
 
-### Gesture actions
+| What you see in the dock | What to do |
+| --- | --- |
+| **Live audio** | Select the camera to return to its last dashboard view. |
+| **Audio blocked** | Tap the row to let the browser play sound. |
+| **Paused** | Tap to resume after a timeout or blocked autoplay. |
+| **Connecting** or **Reconnecting** | Babycam is trying to connect. Open the camera view to check the picture. |
+| **Playing in another tab** | Listen in the tab that already has the stream. |
+| **Tap to open** | Open the saved camera to restart playback. |
 
-Gestures are configurable per **context** — what the card is currently showing:
+To **stop listening** without leaving the current view, select **×** beside
+the camera. This unpins it. You have five seconds to select **Undo**.
 
-- `image` — natively snapshot mode (still connecting, or video/audio disabled)
-- `live` — WebRTC streaming
-- `paused` — viewer tapped a live card into image mode (`toggle_live`/`go_image`)
-- `fullscreen` — the card's full-viewport overlay (the fullscreen verbs never
-  use the browser Fullscreen API: the top layer ignores page-level effects
-  like screen-correction filters, mobile engines fight it, and it needs user
-  activation the tap timers don't have — use the browser's own fullscreen
-  mode, e.g. F11, when the monitor is wanted)
+`allow_background: true` gives you the choice to pin. Add `background: true`
+to start pinned by default. A choice already saved in this browser takes
+precedence. On reload, Babycam tries to restore saved pins.
 
-Gestures: `tap`, `double_tap`, `hold` everywhere, plus `swipe` (any direction)
-in fullscreen only (embedded swipes would fight dashboard scrolling).
+Hidden cameras normally switch to audio only to save bandwidth. A browser
+or operating system can still suspend playback when you switch apps or lock
+the screen. Test on the device you plan to use and check the dock when you
+return. See [background mode details](docs/background-mode.md) for tab
+coordination and recovery.
 
-Verbs: `fetch_image`, `go_live`, `go_image`, `toggle_live`, `fullscreen`,
-`toggle_fullscreen`, `fullscreen_live`, `close`, `toggle_mute`, `controls`,
-`more_info`, `none`, or a standard HA action object
-(`{action: perform-action | navigate | url | more-info, ...}`).
+## Show a doorbell popup
 
-`fullscreen` opens fullscreen in the card's *current* mode (a parked snapshot
-card fullscreens the refreshing still). `fullscreen_live` always shows live
-video in fullscreen, just like `fullscreen: "video"`. Both keep the tile in
-its original mode and use its latest snapshot while video starts.
+### On every connected dashboard
 
-Defaults:
-
-```yaml
-actions:
-  image:      { tap: fetch_image, double_tap: fullscreen, hold: fullscreen }
-  live:       { tap: toggle_live, double_tap: fullscreen, hold: toggle_mute }
-  paused:     { tap: fetch_image, double_tap: fullscreen, hold: fullscreen }
-  fullscreen: { tap: close, double_tap: close, hold: none, swipe: close }
-```
-
-By default, a tap refreshes a snapshot. On live video, a tap switches back to
-snapshots **only on `start: image` cards**. Double-tap to open fullscreen,
-then tap or swipe to close it.
-
-Notes: taps pay a ~280 ms disambiguation delay only in contexts where the
-`tap` and `double_tap` verbs differ (same-verb taps dispatch instantly);
-gestures stand down while native
-video controls are visible; `toggle_live` is session-scoped (cards sharing a
-stream pause and resume together) and keeps the snapshot loop polling while
-paused.
-
-### Babycam custom integration (fullscreen overlay + go2rtc proxy)
-
-The repo ships `custom_components/babycam` (successor to the local AlexxIT
-`webrtc` fork; domain `babycam`, API paths `/api/babycam/*` so it coexists
-with that integration and HA's built-in go2rtc):
-
-- **Signaling proxy** — the card's default `url_type: webrtc-babycam` signs
-  and connects through `/api/babycam/ws`, which proxies to the go2rtc server
-  configured in the integration's config entry (a `ws(s)://` URL).
-- **`babycam.open` / `babycam.close` services** — open/close a **fullscreen
-  overlay on every connected browser** (true 100% viewport, above all app
-  chrome). All service fields are forwarded verbatim as the card config —
-  `entity`, `stream`, `actions`, etc. The overlay ignores
-  `aspect_ratio` (tile presentation) and frames media at its own ratio,
-  centered; `fit: both | width | height` (default `both`) picks the axis the
-  media must fill — `both` letterboxes, `width`/`height` fill that axis and
-  crop the other symmetrically from the center. Repeating the same
-  `babycam.open` while its overlay is still open keeps the video playing.
-  A changed configuration replaces the overlay. A browser that dismissed
-  it will open it again on the next broadcast. Non-admin browsers receive
-  events via the integration's
-  `babycam/subscribe` websocket command (arbitrary bus-event subscriptions
-  are admin-only in HA).
+Create a script in **Settings → Automations & scenes → Scripts**, open its
+YAML editor and paste the whole script. Replace the camera and stream names,
+save, then run the script to test it. Use it as the action in your doorbell
+automation.
 
 ```yaml
-# e.g. a doorbell automation
-- action: babycam.open
-  data:
-    entity: camera.doorbell           # identity + instant poster
-    stream: camera.doorbell_sub       # lighter stream to actually play
-- delay: 15
-- action: babycam.close
+alias: Show doorbell for 15 seconds
+mode: restart
+sequence:
+  - action: babycam.open
+    data:
+      entity: camera.doorbell
+      stream: doorbell
+      fit: both
+  - delay: "00:00:15"
+  - action: babycam.close
 ```
 
-### Local fullscreen from any dashboard card
+`babycam.open` and `babycam.close` reach **every connected browser running
+Babycam**, including non-admin dashboards. Anyone can dismiss the popup
+locally. Ringing again restarts the script timer. A matching open popup
+keeps playing, and a dismissed one opens again. Changing the camera or
+options replaces the popup.
 
-To open the overlay **on this browser only** (unlike the broadcast service),
-use `fire-dom-event` from any card — no browser_mod required:
+### On this browser only
+
+For a Home Assistant picture card, paste this as a **Manual** card. Tapping
+it opens Babycam on the same device. It requires no extra popup integration.
 
 ```yaml
 type: picture-entity
-entity: camera.front_yard
+entity: camera.porch
 tap_action:
   action: fire-dom-event
   babycam:
-    entity: camera.front_yard
+    entity: camera.porch
+    stream: porch
 ```
 
-`babycam: close` (or `babycam: {action: close}`) closes it. Inside the
-overlay, the card's `fullscreen` gesture context applies — tap or swipe
-closes by default.
+Tap or swipe the overlay to close it. A separate button can also send
+`fire-dom-event` with `babycam: close`. Both kinds of popup fill the browser
+viewport and leave browser or operating system controls alone.
 
-### PTZ & Shortcuts (Optional)
+## Control a camera and a light
+
+This card adds pan, tilt and zoom (PTZ) controls on the right and a porch
+light button in the upper left. You can omit either `ptz` or `shortcuts`
+and use the other independently.
+
+1. For movement, set up the camera with Home Assistant's
+   [ONVIF integration](https://www.home-assistant.io/integrations/onvif/).
+   In **Developer tools → Actions**, try `onvif.ptz` with your camera,
+   **RelativeMove**, pan **LEFT**, distance **0.1** and speed **0.5**.
+   The camera must support that move mode.
+2. Paste this as a **Manual** card. Set `entity` and `stream` for playback.
+   Replace each `entity_id` under `ptz` with the ONVIF camera you just tested.
+   It can be different from the camera that supplies the picture.
+3. Replace `light.porch` with your light. Save, move the pointer over the
+   video and click an arrow once. Click the lightbulb to toggle the light.
 
 ```yaml
+type: custom:webrtc-babycam
+entity: camera.porch
+stream: porch
 ptz:
-  service: rest_command.move_camera
-  data_right: {cmd: "right"}
-  data_left: {cmd: "left"}
-
+  service: onvif.ptz
+  data_left:     {entity_id: camera.porch, pan: LEFT,      move_mode: RelativeMove, distance: 0.1, speed: 0.5}
+  data_right:    {entity_id: camera.porch, pan: RIGHT,     move_mode: RelativeMove, distance: 0.1, speed: 0.5}
+  data_up:       {entity_id: camera.porch, tilt: UP,       move_mode: RelativeMove, distance: 0.1, speed: 0.5}
+  data_down:     {entity_id: camera.porch, tilt: DOWN,     move_mode: RelativeMove, distance: 0.1, speed: 0.5}
+  data_zoom_in:  {entity_id: camera.porch, zoom: ZOOM_IN,  move_mode: RelativeMove, distance: 0.1, speed: 0.5}
+  data_zoom_out: {entity_id: camera.porch, zoom: ZOOM_OUT, move_mode: RelativeMove, distance: 0.1, speed: 0.5}
 shortcuts:
-  - name: Turn on light
+  - name: Toggle porch light
     icon: mdi:lightbulb
-    service: light.turn_on
+    service: light.toggle
     service_data:
       entity_id: light.porch
 ```
 
-## Background mode & the dock
+Each button sends its `data_*` fields to `ptz.service`. Holding an arrow
+repeats the action. If the camera lacks optical zoom, remove both zoom lines.
+To add a home button, supply `data_home` with the ONVIF camera ID,
+`move_mode: GotoPreset` and a `preset` that exists on your camera.
+The light button uses its own `service` and `service_data`.
 
-Pinning a card (the pin step in the volume-icon cycle) keeps its audio streaming when the
-card leaves the screen. While a background stream is active and its card is not visible, a
-small **dock** pill appears bottom-center on the dashboard. Tapping it lists each background
-camera with its live state and two actions: **return** (navigate back to the camera's view)
-and **close** (stop the background stream, with a 5-second UNDO). If background audio was
-blocked by the browser's autoplay policy, the row says so — tapping it is the unmute gesture.
-After a reload, pinned cameras show as *suspended* chips; one tap reopens them.
+## Integration settings
 
-Babycam coordinates background sessions across tabs and normally switches
-to audio only when the card is hidden. If the browser suspends the page,
-playback can stop. Check the dock when you return and tap a suspended
-camera to resume it. See [Background mode](docs/background-mode.md) for details.
+Go to **Settings → Devices & services → Babycam** and open the integration's
+settings. These settings apply across dashboards.
 
-## Keyboard Shortcuts
+- **go2rtc connection** changes the WebSocket address used by Home Assistant.
+- Open **STUN and TURN servers** if cameras work at home but fail on other
+  networks. STUN helps establish a direct connection. TURN relays media when
+  a direct connection fails. Start with the default STUN server. If you
+  have a TURN service, select **Add a server**, enter the addresses supplied
+  by your provider, one per line, then enter its username and password.
+  For example, a TLS relay on port 443 might use
+  `turns:relay.example.com:443?transport=tcp`.
+- **Developer mode** loads JavaScript changes from disk on a dashboard
+  reload. Leave it off for normal use.
 
--  **Shift+T**: Toggle global mute
--  **Shift+D**: Toggle debug output
--  **Shift+S**: Toggle stats panel 
+Saved TURN passwords stay out of the editor. Leave the password blank to
+keep it for the same addresses and username. If either changes, re-enter
+the password or select **Remove saved password**. Removing all servers
+restores the default Google STUN server. Reload the dashboard after changes.
+Browser clients receive the credentials they need to connect to the relay.
 
-Shortcuts are ignored while typing in input fields.
- 
+## Card options
+
+Add these keys alongside `entity` in the card YAML. Each group shows the
+default behavior when you omit a key.
+
+<details>
+<summary>Camera, stream and connection</summary>
+
+| Key | Default | Use |
+| --- | --- | --- |
+| `entity` | Required | Camera entity ID, or a go2rtc stream name if you don't need Home Assistant snapshots or more-info. |
+| `stream` | Value of `entity` | Pick another go2rtc stream, such as a lower-resolution feed. The native `hass` connection always streams the entity. |
+| `url_type` | `webrtc-babycam` | Use the integration's signaling proxy. Other choices are `hass`, `go2rtc`, `webrtc-camera`, `whep` and `rtsptoweb`. |
+| `url` | Unset | Required for the four direct connections. Omit for `webrtc-babycam` and `hass`. |
+| `ice_servers` | Integration settings | A list of WebRTC ICE servers for this card. Use `[]` to skip STUN and TURN where direct connections work. |
+
+</details>
+
+<details>
+<summary>Playback, audio and two-way talk</summary>
+
+| Key | Default | Use |
+| --- | --- | --- |
+| `start` | `live` | Set `image` for refreshing snapshots. Only these tiles can switch back to snapshots after going live. |
+| `video` | `true` | Set `false` for audio only. Disable both tracks for still images only. |
+| `audio` | `true` | Receive the camera's audio track. Set `false` if you never need sound. |
+| `muted` | `true` | Start with the speaker muted. Set `false` to request sound. |
+| `allow_mute` | `true` | Allow the viewer to toggle sound. |
+| `allow_pause` | `false` | Honor pauses made with native media controls when those controls are visible. |
+| `allow_microphone` | `false` | Show a microphone control for two-way talk. The browser needs microphone permission and the camera stream must support talkback. |
+| `microphone` | `false` | Request the microphone by default. A saved choice in the browser takes precedence. |
+
+</details>
+
+<details>
+<summary>Snapshots, tile size and fullscreen</summary>
+
+| Key | Default | Use |
+| --- | --- | --- |
+| `image_entity` | Unset | Look for a snapshot on this entity first, then on `entity`. |
+| `image_url` | Unset | Fallback URL if neither entity has an image. |
+| `image_interval` | `3000` ms | Time between snapshot requests while video isn't playing. Zero disables polling. |
+| `image_expiry` | `15000` ms | Blur a snapshot when it gets this old. |
+| `aspect_ratio` | Automatic | Set a tile shape such as `"16 / 9"`. The picture fills it with a centered crop. Overlays ignore this setting. |
+| `fullscreen` | Current mode | Set `video` to make the `fullscreen` action open live video from a snapshot. |
+| `fit` | `both` | Show the whole picture in the overlay. Use `width` or `height` to fill that axis, allowing centered cropping. |
+| `style` | Unset | CSS applied inside the card's shadow DOM. |
+
+</details>
+
+<details>
+<summary>Gestures, camera controls and shortcuts</summary>
+
+Under `actions`, choose a context and then a gesture. For example,
+`actions.paused.tap` controls a single tap on a snapshot tile.
+Any gestures you omit keep their defaults.
+
+| Context | Tap | Double-tap | Hold | Swipe |
+| --- | --- | --- | --- | --- |
+| `paused` (snapshot tile) | `fetch_image` | `fullscreen` | `fullscreen` | — |
+| `image` (connecting or still only) | `fetch_image` | `fullscreen` | `fullscreen` | — |
+| `live` | `toggle_live` | `fullscreen` | `toggle_mute` | — |
+| `fullscreen` | `close` | `close` | `none` | `close` |
+
+Use `tap`, `double_tap`, `hold` and, in fullscreen only, `swipe`.
+Distinct single and double actions add about 280 ms to a tap. Set
+`double_tap: none` for an immediate single tap. Native video controls take
+over gestures while visible.
+
+- Switch views with `fetch_image`, `go_live`, `go_image` or `toggle_live`.
+  Tiles sharing a snapshot session switch together.
+- Use `fullscreen`, `fullscreen_live`, `toggle_fullscreen` or `close` for
+  overlays. `fullscreen_live` always opens video.
+- Other actions include `toggle_mute`, `controls`, `more_info` and `none`.
+  A Home Assistant action mapping can also use `perform-action`,
+  `navigate`, `url` or `more-info`.
+- `ptz` accepts a service and per-button data. `shortcuts` accepts a list
+  of service buttons. See the [complete example](#control-a-camera-and-a-light).
+
+</details>
+
+<details>
+<summary>Background audio, timeouts and the dock</summary>
+
+| Key | Default | Use |
+| --- | --- | --- |
+| `allow_background` | `false` | Add pinning to the speaker control. |
+| `background` | `false` | Start pinned unless the browser has a saved preference. |
+| `dock` | `true` | Set `false` to hide this camera from the dock. |
+| `background_video` | `shed` | Switch to audio only when hidden. If the camera rejects it, Babycam falls back to keeping video. Set `keep` to retain video throughout. |
+| `background_timeout` | `0` minutes | Pause after this many minutes without interaction. Zero disables the timeout. |
+| `background_muted_grace` | `60000` ms | How long to wait before pausing a hidden stream when the browser blocks sound. |
+| `background_mute_policy` | `park` | Pause after the grace period. Set `keep` to keep streaming muted audio. |
+
+</details>
+
+<details>
+<summary>Diagnostics and keyboard shortcuts</summary>
+
+| Key | Default | Use |
+| --- | --- | --- |
+| `debug` | `false` | Display the loaded version and playback log. |
+| `stats` | `false` | Display frame rate and bandwidth. |
+| `fps` | Automatic | Provide the expected frame rate for playback quality estimates. |
+
+Press **Shift+D** for the debug log, **Shift+S** for statistics or
+**Shift+T** to toggle global mute. These shortcuts are ignored while typing.
+
+</details>
+
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| Home Assistant says the custom element doesn't exist | Reload the dashboard and check that the Babycam integration is loaded. YAML dashboards need the module resource from the startup log. |
+| Snapshots work but video never starts | Verify the exact `stream` name in go2rtc and the server address in Babycam. Snapshots and video can come from different sources. |
+| Video works but a snapshot tile stays blank | Check the camera's `entity_picture` or supply `image_entity`. |
+| The picture moves but there is no sound | Check the stream has an audio track, unmute the card and check the device volume and global mute. |
+| Clicking a snapshot only updates the photo | Set `actions.paused.tap` to `fullscreen_live` as in the [camera grid](#open-a-live-camera-from-a-snapshot-grid). |
