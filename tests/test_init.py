@@ -165,14 +165,16 @@ def test_ws_config_returns_ice_servers() -> None:
     )
     assert sent[1] == {"video_source": "go2rtc", "ice_servers": servers}
 
-    # Unconfigured and empty both report None so cards keep their default.
+    # A reconnect during a reload must not tell a native card to use the proxy.
+    connection.send_error = lambda msg_id, code, message: sent.update({msg_id: code})
     ws_config(SimpleNamespace(data={}), connection, {"id": 2, "type": "babycam/config"})
     ws_config(
         SimpleNamespace(data={DOMAIN: {CONF_ICE_SERVERS: []}}),
         connection,
         {"id": 3, "type": "babycam/config"},
     )
-    assert sent[2] == sent[3] == {"video_source": "go2rtc", "ice_servers": None}
+    assert sent[2] == "not_loaded"
+    assert sent[3] == {"video_source": "go2rtc", "ice_servers": None}
 
 
 def test_signaling_url_requires_config_entry() -> None:

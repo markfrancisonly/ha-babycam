@@ -1522,9 +1522,11 @@ class WebRTCsession {
                     }
                     break;
                 case "failed":
-                    // 'closed' is unreachable via this event (local close() fires no
-                    // connectionstatechange), so only 'failed' needs the restart.
-                    this.restartCall(call);
+                    // A browser with no usable network can fail immediately.
+                    // Let the existing deadline pace setup retries. Recover a
+                    // previously working call immediately.
+                    if (call.everConnected) this.restartCall(call);
+                    else this.setStatus('error');
                     break;
             }
         };
@@ -1607,9 +1609,14 @@ class WebRTCsession {
         if (urlType === 'webrtc-babycam') {
             // Resolve the integration default before signing a proxy URL. Older
             // backends only advertise ICE servers and always use the go2rtc proxy.
-            this.integrationConfig ??= await this.hass.callWS({ type: 'babycam/config' });
+            // A panel can stay open across source changes. Read once per call.
+            if (!this.hass?.callWS) throw new Error('Home Assistant connection is not available');
+            const settings = await this.hass.callWS({ type: 'babycam/config' });
             if (call.closed) return;
-            if (this.integrationConfig?.video_source === 'hass') urlType = 'hass';
+            if (settings?.video_source === 'hass') urlType = 'hass';
+            else if (Array.isArray(settings?.ice_servers)) {
+                call.clientConfiguration = { iceServers: settings.ice_servers };
+            }
         }
         this.trace(`Opening ${urlType} signaling channel`);
 
@@ -1630,11 +1637,12 @@ class WebRTCsession {
         }
         else if (urlType === 'go2rtc') {
             if (config.url) {
-                let params = (new URL(config.url)).searchParams;
-                if (params.has('src'))
-                    url = `ws${config.url.substr(4).replace(/\/$/, '')}/api/ws?src=${params.get('src')}`;
-                else
-                    url = `ws${config.url.substr(4).replace(/\/$/, '')}/api/ws?src=${src}`;
+                const endpoint = new URL(config.url);
+                if (endpoint.protocol === 'http:') endpoint.protocol = 'ws:';
+                if (endpoint.protocol === 'https:') endpoint.protocol = 'wss:';
+                endpoint.pathname = endpoint.pathname.replace(/(?:\/api\/ws)?\/?$/, '') + '/api/ws';
+                if (!endpoint.searchParams.has('src')) endpoint.searchParams.set('src', src);
+                url = endpoint.href;
                 signalingChannel = new Go2RtcSignalingChannel(url);
             }
         }
@@ -1652,8 +1660,6 @@ class WebRTCsession {
                     url += '&entity=' + encodeURIComponent(src);
                 signalingChannel = new Go2RtcSignalingChannel(url);
             }
-            const iceServers = this.integrationConfig?.ice_servers;
-            if (Array.isArray(iceServers)) call.clientConfiguration = { iceServers };
         }
         else if (urlType === 'webrtc-camera') {
             const data = await this.hass?.callWS?.({
@@ -2090,7 +2096,6 @@ class WebRTCbabycam extends HTMLElement {
                 touch-action: manipulation;
             }
             video {
-                visibility: hidden;
                 position: absolute;
                 left: 0;
                 right: 0;
@@ -2102,12 +2107,18 @@ class WebRTCbabycam extends HTMLElement {
                 transition: filter 300ms linear, opacity 300ms linear;
             }
             video[playing="audiovideo"], video[playing="video"], video[playing="paused"] {
-                visibility: visible;
                 z-index: 2;
             }
             video[stale] {
                 filter: blur(3px);
                 opacity: 0.5;
+            }
+            /* WebKit can decode a MediaStream but never report video dimensions
+               with visibility:hidden. Keep the player transparent until a frame arrives. */
+            video:not([playing]), video[playing="audio"] {
+                opacity: 0;
+                pointer-events: none;
+                transition: none;
             }
             .image:not([size]) ~ video {
                 position: static;
@@ -4854,7 +4865,7 @@ class WebRTCbabycam extends HTMLElement {
                 // Android WebView) re-run resource selection when a second track
                 // lands on the already-playing srcObject — firing emptied ->
                 // loadedmetadata -> playing on the SAME live stream. Blanking
-                // 'playing' there drops the revealed video to visibility:hidden
+                // 'playing' there makes the revealed video transparent
                 // for the reload gap, flashing the snapshot beneath it (the
                 // video<->image shudder). Only tear down the visuals on a REAL
                 // emptied — srcObject gone, or no live tracks left. A genuine

@@ -100,7 +100,10 @@ def ws_config(
     msg: dict,
 ) -> None:
     """Tell cards which signaling path to use, without exposing the go2rtc URL."""
-    data = hass.data.get(DOMAIN) or {}
+    data = hass.data.get(DOMAIN)
+    if data is None:
+        connection.send_error(msg["id"], "not_loaded", "Babycam is still loading")
+        return
     if data.get(CONF_VIDEO_SOURCE) == SOURCE_HASS:
         # Home Assistant provides its own ICE configuration for each camera.
         connection.send_result(msg["id"], {CONF_VIDEO_SOURCE: SOURCE_HASS})

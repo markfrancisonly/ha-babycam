@@ -102,6 +102,7 @@ function signaling(config) {
     const requests = [];
     const sockets = [];
     const { Session, hass } = dashboard({
+        URL,
         setTimeout: (...args) => setTimeout(...args).unref(),
         WebSocket: class extends EventTarget {
             static OPEN = 1;
@@ -225,4 +226,53 @@ test('an older integration advertising only ICE servers still proxies the named 
     assert.deepEqual(call.peerConnection.iceServers, proxyIce);
     assert.equal(sockets[0].searchParams.get('entity'), 'front hd');
     await proxy.terminate();
+});
+
+test('a new call on the same panel picks up a change from Frigate to Home Assistant', async () => {
+    const { session, sockets, requests, hass } = signaling({ video_source: 'go2rtc' });
+    const camera = session();
+    const first = await camera.startCall();
+    assert.equal(first.signalingChannel.isOpen, true);
+    camera.endCallFast(first);
+    const original = hass.callWS;
+    hass.callWS = msg => msg.type === 'babycam/config' ? { video_source: 'hass' } : original(msg);
+    const next = await camera.startCall();
+    assert.deepEqual(next.peerConnection.iceServers, nativeIce);
+    assert.equal(requests.at(-1).type, 'camera/webrtc/get_client_config');
+    assert.equal(sockets.length, 1);
+    await camera.terminate();
+});
+
+test('a failed first connection waits for the watchdog instead of immediately retrying', async () => {
+    const { session } = signaling({ video_source: 'hass' });
+    const camera = session();
+    let restarts = 0;
+    camera.restartCall = () => { restarts++; };
+    const call = await camera.startCall();
+    const peer = call.peerConnection;
+    peer.connectionState = 'failed';
+    peer.onconnectionstatechange();
+    assert.equal(restarts, 0);
+    peer.connectionState = 'connected';
+    peer.onconnectionstatechange();
+    peer.connectionState = 'failed';
+    peer.onconnectionstatechange();
+    assert.equal(restarts, 1);
+    await camera.terminate();
+});
+
+test('direct go2rtc URLs preserve paths, encryption and explicit stream names', async () => {
+    for (const [url, expected] of [
+        ['ws://local:1984', 'ws://local:1984/api/ws?src=front+hd'],
+        ['wss://local/video/', 'wss://local/video/api/ws?src=front+hd'],
+        ['https://local/api/ws?src=porch%2B1', 'wss://local/api/ws?src=porch%2B1'],
+        ['http://local:1984/?token=test', 'ws://local:1984/api/ws?token=test&src=front+hd'],
+    ]) {
+        const { session, sockets, requests } = signaling();
+        const camera = session({ url_type: 'go2rtc', url });
+        await camera.startCall();
+        assert.equal(sockets[0].href, expected);
+        assert.deepEqual(requests, []);
+        await camera.terminate();
+    }
 });
