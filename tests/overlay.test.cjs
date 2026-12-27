@@ -1,63 +1,40 @@
 // Run with node --test tests/overlay.test.cjs
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
-const { runInNewContext } = require('node:vm');
+const { dashboard } = require('./dashboard.cjs');
 
-const source = readFileSync(require.resolve('../custom_components/babycam/www/webrtc-babycam.js'), 'utf8');
 const config = { entity: 'camera.doorbell', stream: 'camera.doorbell_hd', fit: 'width', muted: false };
 
-// Exercise the card's HA subscription and overlay lifecycle without a camera.
-function dashboard() {
-    let receive;
-    const connection = {
-        async subscribeMessage(handler, message) {
-            if (message.type === 'babycam/subscribe') receive = handler;
-        },
-    };
-    const mounted = new Set();
-    const document = {
-        addEventListener() {},
-        querySelector: () => ({ hass: { connection } }),
-        body: { querySelector: () => null, appendChild: el => mounted.add(el) },
-        createElement: () => ({
-            style: {},
-            addEventListener() {},
-            setConfig(data) { this.config = data; },
-            appendChild(card) { this.card = card; },
-            remove() { mounted.delete(this); },
-            get isConnected() { return mounted.has(this); },
-        }),
-    };
-    const window = { document, location: { search: '' }, addEventListener() {} };
-    document.defaultView = window;
-    runInNewContext(source, {
-        window, document, EventTarget, URLSearchParams, HTMLElement: class {},
-        customElements: { get() {}, define() {} }, setInterval() {}, clearInterval() {},
-    });
-    return {
-        open: (data = config) => receive({ event_type: 'babycam_open', data: structuredClone(data) }),
-        close: () => receive({ event_type: 'babycam_close' }),
-        overlay: () => [...mounted].find(el => el.id === 'babycam-remote-overlay'),
-        local: window.babycamOverlay,
-    };
-}
+test('only the fullscreen player goes live when opening a snapshot tile', () => {
+    for (const video of [true, false]) {
+        const page = dashboard();
+        const tile = new page.Card();
+        tile._cardConfig = { ...config, start: 'image', video, fullscreen: 'video' };
+        assert.equal(tile.gestureContext(), 'paused');
+        tile._cardSession = new page.Session('tile', page.hass, tile.config);
+        tile.executeGestureAction(video ? 'fullscreen' : 'fullscreen_live');
+        const overlay = page.overlay().card.config;
+        assert.equal(overlay.video, true);
+        assert.notEqual(overlay.start, 'image');
+        assert.equal(tile.session.viewerPaused, true);
+    }
+});
 
 test('repeated opens keep the mounted player until the service closes it', () => {
     const page = dashboard();
-    page.open();
+    page.open(config);
     const first = page.overlay().card;
-    for (let i = 0; i < 7; i++) page.open();
+    for (let i = 0; i < 7; i++) page.open(config);
     assert.equal(page.overlay().card, first);
     page.close();
     assert.equal(page.overlay(), undefined);
-    page.open();
+    page.open(config);
     assert.notEqual(page.overlay().card, first);
 });
 
 test('a changed stream or presentation replaces the player', () => {
     const page = dashboard();
-    page.open();
+    page.open(config);
     let current = config;
     for (const update of [{ stream: 'camera.doorbell_sub' }, { fit: 'height' }, { muted: true }]) {
         const previous = page.overlay();
@@ -72,15 +49,15 @@ test('a changed stream or presentation replaces the player', () => {
 
 test('local overlays and disconnected players do not suppress later broadcasts', () => {
     const page = dashboard();
-    page.open();
+    page.open(config);
     page.overlay().remove();
-    page.open();
+    page.open(config);
     assert.ok(page.overlay().card);
     let closed = 0;
     page.local.open(config, { onclose: () => closed++ });
-    page.open();
+    page.open(config);
     assert.equal(closed, 1);
     page.local.close();
-    page.open();
+    page.open(config);
     assert.ok(page.overlay().card);
 });

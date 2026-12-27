@@ -82,10 +82,6 @@ class WebRTCsession {
     static SIGNALING_TIMEOUT_MS = 10000;
     static ICE_TIMEOUT_MS = 10000;
     static RENDERING_TIMEOUT_MS = 10000;
-    // First-frame reveal gate: how long the video may stay hidden (snapshot
-    // showing) after 'playing' while waiting for rVFC proof of a painted
-    // frame before revealing regardless.
-    static REVEAL_TIMEOUT_MS = 3000;
     static IMAGE_FETCH_TIMEOUT_MS = 10000;
     static IMAGE_FETCH_INTERVAL_MS = 3000;
     static IMAGE_EXPIRY_MS = 30000;
@@ -127,10 +123,7 @@ class WebRTCsession {
         this.lastInterestDate = Date.now();
         this.lastTickDate = 0;
         this.parked = null;                  // background park reason: 'muted' | 'expired' | 'user' | null
-        // `start: image` opens in the snapshot loop (no WebRTC call) until a
-        // gesture goes live; the 'paused' gesture context (tap=go_live,
-        // double_tap=fullscreen) then owns the toggling. Initial state only:
-        // deliberately NOT part of the session key.
+        // Snapshot tiles stay parked when their fullscreen overlay goes live.
         this.viewerPaused = config.start === 'image';
         this.mutedBackgroundSince = null;
         this.audioOnlyFailures = 0;          // consecutive failed audio-only (video-shed) calls
@@ -449,8 +442,12 @@ class WebRTCsession {
     }
 
     get isAnyCardPlaying() {
-        const hasCardPlaying = [...this.state.cards].some(card => card.isPlayingActive === true);
-        return hasCardPlaying;
+        return [...this.state.cards].some(card => card.isPlayingActive === true);
+    }
+
+    get hasLivePlayback() {
+        // A connected transport can outlive the last received audio packet or video frame.
+        return this.isStreaming && this.isAnyCardPlaying;
     }
 
     get isAnyCardPlayingVideo() {
@@ -630,7 +627,6 @@ class WebRTCsession {
         }
 
         let call = null;
-        let live = false;
         let videoDeferred = false;
 
         this.playRunning = true;
@@ -644,7 +640,6 @@ class WebRTCsession {
             const starved = tickGap > WebRTCsession.TICK_STARVATION_MS;
 
             call = this.activeCall;
-            live = !!(call && this.isStreaming && (this.config.video === false || this.isAnyCardPlaying));
             videoDeferred = this.isVideoDeferred;
             const isStatsEnabled = this.isStatsEnabled;
 
@@ -685,7 +680,7 @@ class WebRTCsession {
             }
             else if (Date.now() < call.reconnectDate) {
                 // Connecting or previously connected, extend reconnection if streaming
-                if (live) {
+                if (this.hasLivePlayback) {
                     this.extendCallTimeout(call, WebRTCsession.RENDERING_TIMEOUT_MS);
                     if (isStatsEnabled) {
                         await this.getPeerConnectionStats(call);
@@ -716,8 +711,7 @@ class WebRTCsession {
             if (isStatsEnabled) {
                 await this.updateStatistics();
             }
-            live = !!(call && this.isStreaming && (this.config.video === false || this.isAnyCardPlaying));
-            this.eventTarget.dispatchEvent(new CustomEvent('heartbeat', { detail: {live: live} }));
+            this.eventTarget.dispatchEvent(new CustomEvent('heartbeat', { detail: { live: this.hasLivePlayback } }));
 
         }
         catch (err) {
@@ -1159,16 +1153,30 @@ class WebRTCsession {
     }
 
     get microphone() {
+        if (this.microphoneOverride !== undefined) return this.microphoneOverride;
         const stored = safeStorage.get(`webrtc.${this.key}.microphone`);
         if (stored != null) return stored.toLowerCase() === 'true';
         return this.config.microphone === true;
     }
 
     set microphone(value) {
-        safeStorage.set(`webrtc.${this.key}.microphone`, String(value === true));
+        const enabled = value === true;
+        // A failed storage write must not let an old preference override mic-off.
+        const saved = safeStorage.set(`webrtc.${this.key}.microphone`, String(enabled));
+        this.microphoneOverride = saved ? undefined : enabled;
+        if (!enabled) {
+            for (const call of this.state.calls.values()) this.stopMicrophone(call);
+        }
         if (this.isStreaming)
             this.restartCall();
-        this.eventTarget.dispatchEvent(new CustomEvent('microphone', { detail: { microphone: value } }));
+        this.eventTarget.dispatchEvent(new CustomEvent('microphone', { detail: { microphone: enabled } }));
+    }
+
+    stopMicrophone(call) {
+        for (const track of call.localStream?.getTracks() ?? []) {
+            try { track.stop(); } catch { }
+        }
+        call.localStream = null;
     }
 
     get isTerminated() {
@@ -1228,6 +1236,7 @@ class WebRTCsession {
         for (const call of [...this.state.calls.values()]) {
             await this.endCall(call);
         }
+        if (this.isTerminated) return null;
 
         const now = Date.now();
 
@@ -1259,6 +1268,8 @@ class WebRTCsession {
                 if (window.isSecureContext && navigator.mediaDevices) {
                     try {
                         call.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                        // The user can switch the mic off or leave while permission is pending.
+                        if (call.closed || !this.microphone) this.stopMicrophone(call);
                         this.trace('Microphone access granted.');
                     }
                     catch (err) {
@@ -1270,9 +1281,11 @@ class WebRTCsession {
                 }
             }
 
+            if (call.closed) return null;
             await this.openSignalingChannel(call);
-            if (!call.signalingChannel) {
-                throw new Error('Signaling channel is not available.');
+            if (call.closed) return null;
+            if (!call.signalingChannel?.isOpen) {
+                throw new Error(this.lastError || 'Signaling channel is not available.');
             }
 
             this.createPeer(call);
@@ -1307,6 +1320,7 @@ class WebRTCsession {
                 this.trace('Configured audio transceiver: receive-only.');
             }
         } catch (err) {
+            if (call.closed) return null;
             this.lastError = `Error establishing WebRTC call. ${err.name}: ${err.message}`;
             this.trace(this.lastError);
             this.setStatus('error');
@@ -1326,6 +1340,7 @@ class WebRTCsession {
 
         if (!call) return;
         call.closed = true;
+        this.stopMicrophone(call);
 
         // attempt to refresh image before tear down
         try {
@@ -1353,7 +1368,7 @@ class WebRTCsession {
 
         const sc = call.signalingChannel;
         const pc = call.peerConnection;
-        const localStream = call.localStream;
+        this.stopMicrophone(call);
         const remoteStream = call.remoteStream;
 
         this.trace('Ending call');
@@ -1369,14 +1384,6 @@ class WebRTCsession {
             } catch { }
         }
 
-        if (localStream) {
-            localStream.getTracks().forEach((track) => {
-                try {
-                    track.stop();
-                } catch { }
-            });
-        }
-
         if (remoteStream) {
             remoteStream.getTracks().forEach((track) => {
                 try {
@@ -1388,7 +1395,6 @@ class WebRTCsession {
         call.signalingChannel = null;
         call.peerConnection = null;
         call.remoteStream = null;
-        call.localStream = null;
 
         this.setStatus('disconnected');
         this.state.calls.delete(call.id);
@@ -1677,6 +1683,8 @@ class WebRTCsession {
             signalingChannel = new RTSPtoWebSignalingChannel(url, WebRTCsession.SIGNALING_TIMEOUT_MS);
         }
 
+        // Signing the URL and loading the ICE configuration both yield to teardown.
+        if (call.closed) return;
         call.signalingChannel = signalingChannel;
         if (!signalingChannel) {
             this.lastError = `Invalid signaling configuration`;
@@ -2652,7 +2660,7 @@ class WebRTCbabycam extends HTMLElement {
     gestureContext() {
         if (this.isInRemoteOverlay || this.isInFullscreen())
             return 'fullscreen';
-        if (this.session?.viewerPaused) return 'paused';
+        if (this.session?.viewerPaused ?? (this.config?.start === 'image')) return 'paused';
         return this.session?.isStreaming ? 'live' : 'image';
     }
 
@@ -2691,7 +2699,8 @@ class WebRTCbabycam extends HTMLElement {
                 this.gestureFullscreen();
                 break;
             case 'fullscreen_live':
-                this.gestureFullscreenLive();
+                if (this.isInRemoteOverlay || this.isInFullscreen()) this.gestureClose();
+                else this.gestureFullscreen(true);
                 break;
             case 'close':
                 this.gestureClose();
@@ -2722,47 +2731,17 @@ class WebRTCbabycam extends HTMLElement {
     // synchronously. Desktop browsers have their own fullscreen mode (F11)
     // when the monitor is wanted. (The earlier iOS-only overlay tradeoff —
     // no native AirPlay/PiP affordances — now applies everywhere.)
-    gestureFullscreen() {
-        if (this.isInRemoteOverlay) return;   // already fullscreen
+    gestureFullscreen(live = this.config.fullscreen === 'video') {
+        if (this.isInRemoteOverlay) return;
 
-        const session = this.session;
-        const resumed = this.config.fullscreen === 'video' && session?.viewerPaused === true;
-        if (resumed) {
-            session.setViewerPaused(false);
-            this.expireConnectingGrace();
+        // Leave a snapshot tile on its own session. Only the overlay should
+        // start video. Already-live tiles can keep sharing their existing call.
+        const config = { ...this.config };
+        if (live) {
+            if (!config.video || this.session?.viewerPaused !== false) delete config.start;
+            config.video = true;
         }
-        this.trace('fullscreen: full-viewport overlay');
-        // fullscreen:'video' on a video:false card: the overlay card is its
-        // own instance (own session key), so it can simply be given video
-        // rather than mutating the shared session's config.
-        const overlayConfig = { ...this.config };
-        if (this.config.fullscreen === 'video') overlayConfig.video = true;
-        window.babycamOverlay?.open?.(
-            overlayConfig,
-            { onclose: resumed ? () => session.setViewerPaused(true) : null }
-        );
-    }
-
-    // fullscreen_live: fullscreen that always shows live video, regardless of
-    // the card-level `fullscreen:` option — the per-gesture counterpart to
-    // fullscreen: 'video'. Closing reverses the go-live iff this gesture
-    // started it (overlay onclose).
-    gestureFullscreenLive() {
-        if (this.isInRemoteOverlay || this.isInFullscreen()) {
-            this.gestureClose();
-            return;
-        }
-        const session = this.session;
-        const resumed = session?.viewerPaused === true;
-        if (resumed) {
-            session.setViewerPaused(false);
-            this.expireConnectingGrace();
-        }
-        this.trace('fullscreen_live: full-viewport overlay');
-        window.babycamOverlay?.open?.(
-            { ...this.config, video: true },
-            { onclose: resumed ? () => session.setViewerPaused(true) : null }
-        );
+        window.babycamOverlay?.open?.(config, { image: this.session?.state.image });
     }
 
     gestureClose() {
@@ -2788,7 +2767,7 @@ class WebRTCbabycam extends HTMLElement {
             if (act === 'perform-action' || act === 'call-service') {
                 const svc = a.perform_action || a.service;
                 const [domain, service] = svc.split('.');
-                this.hass?.callService(domain, service, a.data || a.service_data || {}, a.target);
+                this.session?.hass?.callService(domain, service, a.data || a.service_data || {}, a.target);
             }
             else if (act === 'navigate' && a.navigation_path) {
                 history.pushState(null, '', a.navigation_path);
@@ -3455,8 +3434,10 @@ class WebRTCbabycam extends HTMLElement {
             try { media.cancelVideoFrameCallback(this.revealFrameCallbackId); } catch { }
         }
         this.revealFrameCallbackId = undefined;
-        clearTimeout(this.revealTimeoutId);
-        this.revealTimeoutId = undefined;
+        if (this.revealOnResize) {
+            media?.removeEventListener('resize', this.revealOnResize);
+            this.revealOnResize = undefined;
+        }
     }
 
     stopVideoFrameMonitor() {
@@ -4223,8 +4204,12 @@ class WebRTCbabycam extends HTMLElement {
         else if (allow_background && this.session?.background && this.session.claimBackground(this))
         {
             this.trace(`Holding background stream as designated card`);
-            this.stopVideoFrameMonitor?.();
-            this.setMediaStale?.(false, false);
+            // Hidden video may stop rendering. Audio-only playback still has
+            // packet counters, so keep monitoring it while the card is hidden.
+            if (this.isPlayingVideo) {
+                this.stopVideoFrameMonitor();
+                this.setMediaStale(false, false);
+            }
 
             const session = this.session;
             if (session.shouldShedBackgroundVideo && session.activeCall && !session.activeCall.videoShed) {
@@ -4670,6 +4655,7 @@ class WebRTCbabycam extends HTMLElement {
     }
 
     unmuteMedia() {
+        if (WebRTCsession.globalMute) return;
         const media = this.media;
         if (media.muted) {
             if (WebRTCsession.unmuteEnabled) {
@@ -4757,7 +4743,7 @@ class WebRTCbabycam extends HTMLElement {
         }
 
         let mute = media.muted;
-        if (playMuted === true) {
+        if (WebRTCsession.globalMute || playMuted === true) {
             mute = true;
         }
         else if (playMuted === false) {
@@ -4864,7 +4850,6 @@ class WebRTCbabycam extends HTMLElement {
         this.trace(`MEDIA ${ev.type}`);
         switch (ev.type) {
             case 'emptied':
-                this.stopVideoFrameMonitor();
                 // 'emptied' is NOT always teardown: some engines (notably the
                 // Android WebView) re-run resource selection when a second track
                 // lands on the already-playing srcObject — firing emptied ->
@@ -4877,9 +4862,10 @@ class WebRTCbabycam extends HTMLElement {
                 // nulls srcObject before this fires), and a silent freeze ages
                 // out via the stale reconciler; so keeping the last frame shown
                 // across a spurious reload costs nothing and removes the flash.
-                if (media.srcObject && media.srcObject.getTracks().length) {
+                if (media.srcObject?.getTracks().some(track => track.readyState === 'live')) {
                     break;
                 }
+                this.stopVideoFrameMonitor();
                 this.cancelPendingReveal();
                 this.setMediaStale(false);
                 this.live(false);
@@ -4963,23 +4949,15 @@ class WebRTCbabycam extends HTMLElement {
                     return;
                 }
 
-                // Don't reveal on 'playing' alone: a WebRTC receiver track can
-                // enter playback while still waiting on its first keyframe
-                // (slow-waking doorbells), and the revealed element paints
-                // opaque black over the snapshot until a frame decodes. Gate
-                // the reveal on proof of a decoded frame — rVFC where the
-                // engine delivers it for MediaStreams, a decoded-frame-counter
-                // poll where it doesn't (iOS Safari), and a hard cap so the
-                // video can never stay hidden on a silent engine. A stall
-                // recovery ('playing' refiring on already-visible video)
-                // reveals immediately: the gate only ever REPLACES black with
-                // the snapshot, never delays a real frame.
+                // A WebRTC track can start playing before its first keyframe.
+                // Keep the snapshot visible until the element has video.
                 const reveal = () => {
                     this.cancelPendingReveal();
 
                     if (!session || session.isTerminated) return;
                     if (this.media !== media || !media.srcObject?.getVideoTracks?.().length) return;
-                    if (media.getAttribute('playing') === 'paused') return;
+                    // On resume, the card still says "paused" until this reveal.
+                    if (media.paused) return;
 
                     if (audioTracks)
                         media.setAttribute('playing', 'audiovideo');
@@ -5001,12 +4979,6 @@ class WebRTCbabycam extends HTMLElement {
                     this.refreshVolume();
                 };
 
-                // videoWidth > 0 means frame data already exists (metadata from
-                // real frames) — reveal immediately. Only a genuinely frameless
-                // track (Chromium pre-keyframe) defers, and only until rVFC
-                // proves a painted frame or the hard cap lands. Engines that
-                // never deliver rVFC for MediaStreams (iOS Safari) ride the
-                // cap; nothing here can strand the reveal.
                 const alreadyVisible = ['audiovideo', 'video'].includes(media.getAttribute('playing'));
                 if (alreadyVisible || media.videoWidth > 0) {
                     reveal();
@@ -5026,11 +4998,13 @@ class WebRTCbabycam extends HTMLElement {
                         this.revealFrameCallbackId = undefined;
                     }
                 }
-                this.revealTimeoutId = setTimeout(() => {
-                    this.revealTimeoutId = undefined;
-                    this.trace('Video revealed on reveal timeout');
-                    reveal();
-                }, WebRTCsession.REVEAL_TIMEOUT_MS);
+                // Safari may skip frame callbacks on MediaStreams. A video
+                // resize reports newly available dimensions without a timer
+                // that could expose a still-empty player on a slow connection.
+                this.revealOnResize = () => {
+                    if (media.videoWidth > 0) reveal();
+                };
+                media.addEventListener('resize', this.revealOnResize);
                 break;
 
             case 'timeupdate':
@@ -5046,23 +5020,9 @@ class WebRTCbabycam extends HTMLElement {
                 break;
 
             case 'waiting':
-                this.stopVideoFrameMonitor();
-                if (session?.shouldKeepBackgroundAudio) {
-                    this.setMediaStale(false, false);
-                    break;
-                }
-                // 'waiting' (buffer underrun) is normal/transient on a live stream and usually
-                // recovers within a frame or two. Debounce the blur so the picture stays clear on
-                // brief stalls; only blur if the wait actually persists past the grace window.
-                this.scheduleMediaStale(WebRTCsession.MEDIA_STALE_GRACE_MS);
-                break;
-
             case 'stalled':
-                // Per spec 'stalled' belongs to the remote-mode resource fetch algorithm;
-                // MediaStream (srcObject) playback uses local mode, so Firefox/Safari never
-                // fire it and Chromium's occurrences are documented noise from a healthy
-                // stream. Never treat it as fatal - at most start the debounced stale check
-                // (like 'waiting') and let the frame monitor make the real call.
+                // Keep watching frames through a stall. Safari can resume a
+                // MediaStream without another 'playing' event to restart us.
                 if (session?.shouldKeepBackgroundAudio) {
                     this.setMediaStale(false, false);
                     break;
@@ -6431,7 +6391,7 @@ class BackgroundManager {
                 else if (session.parked) state = 'expired';
                 else if (designee?.media?.muted && designee.media.classList.contains('unmute-pending')) state = 'blocked';
                 else if (session.status === 'error') state = 'error';
-                else if (session.isStreaming) state = 'live';
+                else if (session.hasLivePlayback && session.isStreamingAudio) state = 'live';
                 else state = 'connecting';
             }
             else if (now - (e.lastAliveAt ?? 0) < BackgroundManager.LEASE_STALE_MS) {
@@ -7054,6 +7014,7 @@ try {
         // not leave a stale callback for a future close
         overlayOnClose = opts?.onclose ?? null;
         document.body.appendChild(overlay);
+        if (opts?.image) card.refreshImage(opts.image);
 
         // keep the card's hass reference fresh while the overlay lives
         hassPump = setInterval(() => {

@@ -88,12 +88,12 @@ first log line shows the loaded version.
 | **url_type** | `string` | `"webrtc-babycam"` | `"webrtc-babycam"`, `"hass"`, `"go2rtc"`, `"webrtc-camera"`, `"whep"`, `"rtsptoweb"` | Determines which signaling approach/class is used. |
 | **video** | `boolean` | `true` | `true`, `false` | Enable (receive) video track. If `false`, video is disabled (audio-only or still images). |
 | **audio** | `boolean` | `true` | `true`, `false` | Enable (receive) audio track. If `false`, audio is disabled entirely. |
-| **start** | `string` | `live` | `live`, `image` | `image` opens the card in the snapshot loop (no WebRTC call) until a gesture goes live — tap then toggles image ↔ live and double-tap enters fullscreen. **Only `start: image` cards can be toggled back to a snapshot**: on live-first cards (the default) freezing video is unsupported — no gesture or action can stop a playing stream. Initial state only; not part of the session key. |
+| **start** | `string` | `live` | `live`, `image` | `image` starts with snapshots and keeps a separate session from live cards. A tap refreshes the snapshot by default. Use `go_live` or `toggle_live` to start playback in the tile. Only `start: image` cards can switch back to snapshots. |
 | **muted** | `boolean` | `true` | `true`, `false` | Mute the player element on load. If `false`, the player attempts to play with audio enabled, but browsers often require user interaction to unmute. |
 | **microphone** | `boolean` | `false` | `true`, `false` | Enable *two-way audio* from the user’s microphone to the camera feed if the browser permits. |
 | **background** | `boolean` | `false` | `true`, `false` | If `true`, enables "background mode," where the audio continues to play when off-screen. |
 | **fit** | `string` | `both` | `both`, `width`, `height` | Fullscreen-overlay framing. Media always keeps its own aspect ratio, centered; `fit` picks the axis it must fill — `both` letterboxes (contain), `width`/`height` fill that axis and crop the other symmetrically from the center. `babycam.open` accepts the same key per call. |
-| **fullscreen** | `string` | (optional)  | `"video"`, `null` | `"video"` makes fullscreen always show live video: the overlay card is opened with video enabled, and on a `start: image` card entering fullscreen goes live (the snapshot is restored on close if fullscreen is what started the video). Omit it to let snapshot cards go fullscreen as a static image. |
+| **fullscreen** | `string` | (optional)  | `"video"`, `null` | `"video"` opens a live overlay while a snapshot tile stays on snapshots. Omit it to keep the tile's current mode in fullscreen. |
 | **debug** | `boolean` | `false` | `true`, `false` | Enables verbose logging. Shows a translucent debug panel capturing debug/tracing messages. |
 | **stats** | `boolean` | `false` | `true`, `false` | Enables measurement and display of streaming stats (e.g., framerate, bandwidth). |
 | **allow_background** | `boolean` | `false` | `true`, `false` | If `true`, allows toggling the “pin” icon to enable background mode. |
@@ -155,8 +155,8 @@ Verbs: `fetch_image`, `go_live`, `go_image`, `toggle_live`, `fullscreen`,
 
 `fullscreen` opens fullscreen in the card's *current* mode (a parked snapshot
 card fullscreens the refreshing still). `fullscreen_live` always shows live
-video in fullscreen — the per-gesture counterpart to `fullscreen: "video"` —
-and closing fullscreen reverses the go-live if this gesture is what started it.
+video in fullscreen, just like `fullscreen: "video"`. Both keep the tile in
+its original mode and use its latest snapshot while video starts.
 
 Defaults:
 
