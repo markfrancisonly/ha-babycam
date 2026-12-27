@@ -2,8 +2,8 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { dashboard } = require('./dashboard.cjs');
 
-function player(t) {
-    const { Card, Session, hass } = dashboard();
+function player(t, globals) {
+    const { Card, Session, hass } = dashboard(globals);
     const card = new Card();
     const attrs = new Map();
     const track = { kind: 'video', readyState: 'live' };
@@ -20,6 +20,56 @@ function player(t) {
     t.after(() => card.stopVideoFrameMonitor());
     return { card, Session, hass };
 }
+
+test('simultaneous cameras share one autoplay check and respect a newer audio decision', async () => {
+    for (const [allowed, decision] of [[true], [false], [false, true], [true, false]]) {
+        const { Session, hass } = dashboard();
+        Session.unmuteEnabled = undefined;
+        const probe = Promise.withResolvers();
+        let checks = 0;
+        Session.canPlayUnmutedAudio = () => { checks++; return probe.promise; };
+        for (let i = 0; i < 9; i++) new Session(String(i), hass, { entity: 'camera.test' + i });
+        assert.equal(checks, 1);
+        if (decision !== undefined) await Session.enableUnmute(decision);
+        probe.resolve(allowed);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(Session.unmuteEnabled, decision ?? allowed);
+    }
+});
+
+test('a render timeout ends the call once and restarts audio without a video delay', async t => {
+    for (const mode of ['video', 'audio only', 'pinned audio']) {
+        const { card } = player(t, { setTimeout: fn => fn, clearTimeout() {} });
+        const { session } = card;
+        Object.assign(card.config, {
+            video: mode !== 'audio only', audio: true, background: mode === 'pinned audio', image_interval: 0,
+        });
+        card.isVisibleInViewport = !card.config.background;
+        session.state.cards.add(card);
+        const call = { id: 'test', reconnectDate: Date.now() + 10000 };
+        session.state.activeCall = call;
+        session.state.calls.set(call.id, call);
+        const end = t.mock.method(session, 'endCall');
+        const start = t.mock.method(session, 'startCall', async () => ({ reconnectDate: Date.now() + 10000 }));
+        card.mediaEvent({ type: 'play' });
+        card.playTimeoutId();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(end.mock.callCount(), 1, mode);
+        assert.equal(call.ended, true, mode);
+        assert.equal(session.isVideoDeferred, mode === 'video', mode);
+        assert.equal(start.mock.callCount(), mode === 'video' ? 0 : 1, mode);
+    }
+});
+
+test('a late tile cannot tear down a stream playing on another card', t => {
+    const { card } = player(t, { setTimeout: fn => fn, clearTimeout() {} });
+    card.session.state.cards.add({ isPlayingActive: true });
+    const stream = card.media.srcObject;
+    card.mediaEvent({ type: 'play' });
+    card.playTimeoutId();
+    assert.equal(card.media.srcObject, stream);
+    assert.equal(card.session.isVideoDeferred, false);
+});
 
 test('the poster stays until video arrives even without frame callbacks', t => {
     const { card } = player(t);

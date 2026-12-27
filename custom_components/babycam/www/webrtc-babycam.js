@@ -59,6 +59,7 @@ const safeStorage = {
  */
 class WebRTCsession {
     static unmuteEnabled = undefined;
+    static unmuteProbe;
     static globalMute = false;
     static VIDEO_DEFER_BASE_MS = 2000;
     static VIDEO_DEFER_MAX_MS = 30000;
@@ -229,7 +230,12 @@ class WebRTCsession {
         if (WebRTCsession.unmuteEnabled !== undefined) {
             return WebRTCsession.unmuteEnabled;
         }
-        WebRTCsession.unmuteEnabled = await WebRTCsession.canPlayUnmutedAudio();
+        // A grid shares one autoplay check. A gesture or playback decision
+        // made while it was pending takes precedence over the result.
+        WebRTCsession.unmuteProbe ??= WebRTCsession.canPlayUnmutedAudio();
+        const allowed = await WebRTCsession.unmuteProbe;
+        WebRTCsession.unmuteProbe = undefined;
+        WebRTCsession.unmuteEnabled ??= allowed;
         this.trace(`Unmute ${WebRTCsession.unmuteEnabled ? 'enabled' : 'disabled'}`);
         return WebRTCsession.unmuteEnabled;
     }
@@ -5059,15 +5065,14 @@ class WebRTCbabycam extends HTMLElement {
                 this.noteMediaActivity();
                 clearTimeout(this.playTimeoutId);
                 this.playTimeoutId = setTimeout(() => {
-                    
-                    if (!this.isPlayingActive || !session?.isStreaming)
-                        if (!session?.isAnyCardPlaying) {
-                            this.unloadRemoteStream();
-                            this.trace('Play render timeout');
-                            session?.deferVideo?.('render timeout', WebRTCsession.RENDERING_TIMEOUT_MS);
-                            session?.restartCall();
-                        }
-
+                    if (this.isPlayingActive && session?.isStreaming) return;
+                    if (session?.isAnyCardPlaying) return;
+                    this.unloadRemoteStream();
+                    this.trace('Play render timeout');
+                    // Deferring video already ends the call through the watchdog.
+                    // Audio-only and pinned background calls need an immediate restart.
+                    const delay = session?.deferVideo?.('render timeout', WebRTCsession.RENDERING_TIMEOUT_MS);
+                    if (!delay) session?.restartCall();
                 }, WebRTCsession.RENDERING_TIMEOUT_MS);
 
                 break;
