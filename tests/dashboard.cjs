@@ -33,8 +33,8 @@ function dashboard(globals = {}) {
             Dock: WebRTCbabycamDock, BackgroundManager })
     `, {
         window, document, EventTarget, CustomEvent, URLSearchParams, HTMLElement: class {},
-        setTimeout, clearTimeout, ...globals,
-        customElements: { get() {}, define() {} }, setInterval() {}, clearInterval() {},
+        setTimeout, clearTimeout, setInterval() {}, clearInterval() {}, ...globals,
+        customElements: { get() {}, define() {} },
     });
     classes.Session.unmuteEnabled = true; // Skip the autoplay probe in Node.
     return {

@@ -48,6 +48,70 @@ test('a new card has no alarm', () => {
     assert.equal(card.config.alarm, false);
 });
 
+function alarmPage(options = {}) {
+    const timers = new Set();
+    const { Card, Session, Alarm, window, hass } = dashboard({
+        setInterval(fn, ms) { if (ms === 1000) timers.add(fn); return fn; },
+        clearInterval(fn) { timers.delete(fn); },
+    });
+    window.RTCPeerConnection = class {};
+    const card = new Card();
+    card.setConfig({ entity: 'camera.nursery', alarm: 'disconnect', ...options });
+    const session = new Session('test', hass, card.config);
+    Session.sessions.set(session.key, session);
+    session.kick = () => {}; // No network or playback watchdog in this test.
+    return { Alarm, card, session, timers };
+}
+
+test('one alarm timer follows attached monitors and restarts on return', async () => {
+    const { Alarm, card, session, timers } = alarmPage();
+    assert.equal(timers.size, 0, 'configuration alone does not start polling');
+    const other = { config: {}, isVisibleInViewport: true };
+    const second = { config: card.config, isVisibleInViewport: true };
+    const listen = () => {};
+    card.isVisibleInViewport = true;
+    session.attachCard(other, listen);
+    assert.equal(timers.size, 0);
+    session.attachCard(card, listen);
+    session.attachCard(second, listen);
+    assert.equal(timers.size, 1);
+    session.detachCard(second, listen);
+    assert.equal(timers.size, 1);
+
+    Alarm.ring = () => {};
+    session.lostSince = Date.now() - 30000;
+    for (const tick of timers) tick();
+    assert.equal(Alarm.sounding, true);
+    session.detachCard(card, listen);
+    assert.equal(timers.size, 0);
+    assert.equal(Alarm.sounding, false);
+    assert.equal(Alarm.overdue.length, 0);
+    assert.equal(session.lostSince, null);
+
+    session.attachCard(card, listen);
+    assert.equal(timers.size, 1);
+    assert.equal(Alarm.sounding, false);
+    session.detachCard(card, listen);
+    session.detachCard(other, listen);
+    await session.terminate();
+});
+
+test('snapshot mode and a paused background stream stop polling until resumed', async () => {
+    const { card, session, timers } = alarmPage({ start: 'image', background: true });
+    session.attachCard(card, card.sessionEvent);
+    assert.equal(timers.size, 0);
+    session.setViewerPaused(false);
+    assert.equal(timers.size, 1, 'pinned audio is monitored off screen');
+    session.park('user');
+    assert.equal(timers.size, 0);
+    session.unpark();
+    assert.equal(timers.size, 1);
+    session.setViewerPaused(true);
+    assert.equal(timers.size, 0);
+    session.detachCard(card, card.sessionEvent);
+    await session.terminate();
+});
+
 test('a lost stream sounds after 20 seconds, repeats, and stops when it returns', () => {
     const { session, heard } = monitor();
     assert.equal(heard(120), 0);

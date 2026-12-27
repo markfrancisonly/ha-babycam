@@ -518,6 +518,7 @@ class WebRTCsession {
         }
         if (!!this.viewerPaused === next) return;
         this.viewerPaused = next;
+        if (StreamAlarm.listening) StreamAlarm.check();
         this.trace(next ? 'Viewer paused (image mode)' : 'Viewer resumed (live)');
         this.noteInterest();
         this.kick();
@@ -857,6 +858,7 @@ class WebRTCsession {
     park(reason) {
         if (this.parked === reason) return;
         this.parked = reason;
+        if (StreamAlarm.listening) StreamAlarm.check();
         this.trace(`Background parked: ${reason}`);
         this.timeoutCall(this.activeCall);
         this.eventTarget.dispatchEvent(new CustomEvent('parked', { detail: { parked: reason } }));
@@ -867,6 +869,7 @@ class WebRTCsession {
         if (!this.parked) return;
         this.trace(`Background unparked (${this.parked})`);
         this.parked = null;
+        if (StreamAlarm.listening) StreamAlarm.check();
         this.mutedBackgroundSince = null;
         this.noteInterest();
         this.eventTarget.dispatchEvent(new CustomEvent('parked', { detail: { parked: null } }));
@@ -956,6 +959,7 @@ class WebRTCsession {
         }
 
         this.state.cards.add(card);
+        if (card.config.alarm === 'disconnect') StreamAlarm.check();
         this.noteInterest();
         WebRTCsession.rebalanceStreamBudget();
 
@@ -1022,6 +1026,7 @@ class WebRTCsession {
         });
 
         this.state.cards.delete(card);
+        if (card.config.alarm === 'disconnect') StreamAlarm.check();
         if (this.state.backgroundCard === card) {
             this.state.backgroundCard = null;
         }
@@ -1924,28 +1929,37 @@ class StreamAlarm {
     static REPEAT_MS = 5000;
     static VOLUME = 0.35;
 
-    static start() {
-        if (this.started) return;
-        this.started = true;
+    static listenForGestures() {
+        if (this.listening) return;
+        this.listening = true;
         // Browsers allow sound only after one of these.
         for (const type of ['keydown', 'mousedown', 'touchend']) {
             document.addEventListener(type, () => this.onGesture(), true);
         }
-        setInterval(() => this.check(), 1000);
     }
 
     static check() {
         const now = Date.now();
+        let watching = false;
         this.overdue = [];
         for (const session of WebRTCsession.sessions.values()) {
             if (session.ownerWindow !== window) continue;
-            if (!session.wantsAlarm || session.hasLivePlayback) {
+            const wanted = session.wantsAlarm;
+            if (wanted) watching = true;
+            if (!wanted || session.hasLivePlayback) {
                 session.lostSince = null;
                 session.alarmSilenced = false;
                 continue;
             }
             session.lostSince ??= now;
             if (!session.alarmSilenced && now - session.lostSince >= this.DELAY_MS) this.overdue.push(session);
+        }
+        // Pinned audio still needs monitoring after its dashboard disappears.
+        if (watching) {
+            this.timer ??= setInterval(() => this.check(), 1000);
+        } else if (this.timer != null) {
+            clearInterval(this.timer);
+            this.timer = null;
         }
         if (!this.overdue.length || WebRTCsession.globalMute) {
             if (this.sounding) this.stop();
@@ -4150,7 +4164,7 @@ class WebRTCbabycam extends HTMLElement {
           };
 
         const mergedConfig = Object.assign({}, defaultConfig, config); 
-        if (mergedConfig.alarm === 'disconnect') StreamAlarm.start();
+        if (mergedConfig.alarm === 'disconnect') StreamAlarm.listenForGestures();
 
         mergedConfig.image_expiry = Math.max(33, mergedConfig.image_expiry);
         if (mergedConfig.image_interval != 0){
@@ -6668,7 +6682,7 @@ class BackgroundManager {
     }
 
     onWorkerTick() {
-        StreamAlarm.check();    // its own timer is throttled in a hidden tab
+        if (StreamAlarm.timer != null) StreamAlarm.check(); // Timer throttled in a hidden tab.
         const now = Date.now();
         for (const session of WebRTCsession.sessions.values()) {
             if (session.ownerWindow !== window || session.isTerminated) continue;
