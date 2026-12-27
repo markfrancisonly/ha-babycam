@@ -3,19 +3,19 @@
     "step": {
       "user": {
         "title": "How should Babycam play live video?",
-        "description": "Choose **Home Assistant** if your cameras already use its built-in WebRTC feature. You can finish setup without a server address.\n\nChoose **Frigate or another go2rtc server** if you’ve set up named camera streams there. You’ll enter the server address next.",
+        "description": "If you’re unsure, start with **Home Assistant**. It uses the cameras you’ve already added and needs no server address. You can switch later.\n\nChoose **Frigate or another go2rtc server** to use a stream you’ve set up there, such as a smaller video feed for a tablet.",
         "data": {
           "video_source": "Video source"
         }
       },
       "go2rtc": {
         "title": "Connect to go2rtc",
-        "description": "go2rtc takes video from your cameras and sends it to your browser in a format it can play. Frigate has a built-in go2rtc server. You can also run go2rtc separately.\n\nEnter the address Home Assistant uses to reach go2rtc.\n\n- **Frigate** — If both containers share a Docker network on the same machine, try `ws://frigate:1984`.\n- **Reverse proxy** — Include the path, for example `wss://cctv.example.com/live/webrtc`.",
+        "description": "go2rtc sends video from your cameras in a format your browser can play. Frigate includes go2rtc. You can also run it separately.\n\nEnter the address Home Assistant uses to reach go2rtc. These examples show what to look for.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Another computer** (example with a secure reverse proxy)  \n  `wss://cctv.example.com/live/webrtc`",
         "data": {
           "url": "go2rtc server address"
         },
         "data_description": {
-          "url": "Start with ws:// or wss://. Leave off /api/ws and the camera name."
+          "url": "Include any path your server needs. Leave off /api/ws and the camera name."
         }
       }
     },
@@ -23,7 +23,7 @@
       "invalid_url": "Enter an address starting with ws:// or wss://. Remove any ? or # and everything that follows it."
     },
     "abort": {
-      "already_configured": "Babycam is already set up. Open its settings to change the server."
+      "already_configured": "Babycam is already set up. Open its settings to change the video source or server address."
     }
   },
   "options": {
@@ -38,19 +38,19 @@
       },
       "connection": {
         "title": "How should Babycam play live video?",
-        "description": "Choose **Home Assistant** if your cameras already use its built-in WebRTC feature. You can finish setup without a server address.\n\nChoose **Frigate or another go2rtc server** if you’ve set up named camera streams there. You’ll enter the server address next.",
+        "description": "If you’re unsure, start with **Home Assistant**. It uses the cameras you’ve already added and needs no server address. You can switch later.\n\nChoose **Frigate or another go2rtc server** to use a stream you’ve set up there, such as a smaller video feed for a tablet.",
         "data": {
           "video_source": "Video source"
         }
       },
       "go2rtc": {
         "title": "Connect to go2rtc",
-        "description": "go2rtc takes video from your cameras and sends it to your browser in a format it can play. Frigate has a built-in go2rtc server. You can also run go2rtc separately.\n\nEnter the address Home Assistant uses to reach go2rtc.\n\n- **Frigate** — If both containers share a Docker network on the same machine, try `ws://frigate:1984`.\n- **Reverse proxy** — Include the path, for example `wss://cctv.example.com/live/webrtc`.",
+        "description": "go2rtc sends video from your cameras in a format your browser can play. Frigate includes go2rtc. You can also run it separately.\n\nEnter the address Home Assistant uses to reach go2rtc. These examples show what to look for.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Another computer** (example with a secure reverse proxy)  \n  `wss://cctv.example.com/live/webrtc`",
         "data": {
           "url": "go2rtc server address"
         },
         "data_description": {
-          "url": "Start with ws:// or wss://. Leave off /api/ws and the camera name."
+          "url": "Include any path your server needs. Leave off /api/ws and the camera name."
         }
       },
       "network": {

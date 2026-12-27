@@ -64,12 +64,15 @@ Babycam to get live video. One choice applies to all your dashboards.
 
 ### Home Assistant
 
-Choose **Home Assistant (built-in WebRTC)** if your camera already supports
-[WebRTC in Home Assistant](https://www.home-assistant.io/integrations/web_rtc/).
-Babycam asks Home Assistant for live video using the camera’s entity ID.
-You can finish setup without a server address. A camera that only provides
-snapshots or an HLS stream needs a [WebRTC provider](https://www.home-assistant.io/integrations/go2rtc/)
-before it can play live this way.
+**Unsure which to pick? Start with Home Assistant (built-in WebRTC).**
+You only need the camera’s entity ID. You can change the video source later
+under **Settings → Devices & services → Babycam → Live video source**.
+
+Home Assistant normally [sets up go2rtc automatically](https://www.home-assistant.io/integrations/go2rtc/)
+on Home Assistant OS and Container when you use the default configuration.
+Your camera needs to support [WebRTC through Home Assistant](https://www.home-assistant.io/integrations/web_rtc/).
+If you only see snapshots, check the camera’s live stream or try the
+Frigate option below.
 
 ### Frigate or another go2rtc server
 
@@ -78,17 +81,34 @@ might have a high-resolution stream for recording and a smaller stream for
 a wall tablet. Frigate includes go2rtc, so you can use the streams you’ve
 already set up in Frigate.
 
-1. Enter the address Home Assistant uses to reach go2rtc. If both containers
-   share a Docker network on the same machine and the service is named
-   `frigate`, try `ws://frigate:1984`. For a reverse proxy, include the
-   path, for example `wss://cctv.example.com/live/webrtc`.
-2. Leave off `/api/ws` and the camera name. Save the address once.
-3. Find the name of your camera in `go2rtc.streams` in Frigate, or
-   `streams` in a standalone go2rtc configuration. Use that name on the card.
+Enter the address Home Assistant uses to reach go2rtc. Leave off `/api/ws`
+and the camera name. Save the address once.
+
+| Where Frigate or go2rtc runs | Address to try |
+| --- | --- |
+| Same computer, shared Docker network | `ws://frigate:1984` if the service is called `frigate` and go2rtc listens on that port. |
+| Standard Frigate app in Home Assistant | `ws://ccab4aaf-frigate:5000/live/webrtc`. Other app variants have [different hostnames](https://docs.frigate.video/integrations/home-assistant/). |
+| Another computer, through a secure reverse proxy | For example, `wss://cctv.example.com/live/webrtc` for Frigate. Replace the hostname and use the path your proxy forwards. |
+
+Frigate provides the `/live/webrtc` path. A standalone go2rtc server
+may use a different path. Keep the [go2rtc control port](https://github.com/AlexxIT/go2rtc#security)
+private. Its default settings can allow anyone who can reach it to view
+your cameras.
+
+Find your camera’s stream name under `go2rtc.streams` in Frigate or
+`streams` in a standalone go2rtc configuration. Use that name on the card.
+
+The server address tells Home Assistant where to request the stream.
+Your browser receives the video over a separate connection. Frigate
+normally uses port 8555 for direct connections. If you get snapshots
+but no video, check the address Frigate gives your browser and the TCP
+and UDP port mappings in the
+[Frigate WebRTC guide](https://docs.frigate.video/configuration/live/#webrtc-extra-configuration).
 
 **Already using Babycam with Frigate?** Your existing server and stream
-names keep working. To use Home Assistant for just one camera, keep Frigate
-selected here and add `url_type: hass` to that camera’s card.
+names keep working. To mix both sources on a dashboard, keep Frigate
+selected here and add `url_type: hass` to each card that should use
+Home Assistant’s built-in WebRTC.
 
 <details>
 <summary>YAML resources, updates and migration from the standalone card</summary>
@@ -176,6 +196,9 @@ designed for a screen you might leave running for hours.
 - **Share the connection.** Matching live cards in the same dashboard can
   share a single stream. A snapshot tile uses a separate session so it
   can stay on stills while you watch the live camera in fullscreen.
+
+**Babycam doesn’t sound an alarm if the stream stops.** When listening
+without watching, check the dot or the background dock from time to time.
 
 ## Listen and talk
 
@@ -544,7 +567,7 @@ without a keyboard, set `stats: true` or `debug: true` on the card.
 | Symptom | First check |
 | --- | --- |
 | Home Assistant says the custom element doesn't exist | Reload the dashboard and check that the Babycam integration is loaded. YAML dashboards need the module resource from the startup log. |
-| Snapshots work but video never starts | With Home Assistant, check that the camera supports WebRTC. With Frigate, check the exact `stream` name and server address. Snapshots and video can come from different sources. |
+| Snapshots work but video never starts | With Home Assistant, check that the camera supports WebRTC. With Frigate, check the `stream` name, server address and [WebRTC settings for port 8555](https://docs.frigate.video/configuration/live/#webrtc-extra-configuration). |
 | Video works but a snapshot tile stays blank | Check the camera's `entity_picture` or supply `image_entity`. |
 | The picture moves but there is no sound | Check the stream has an audio track, unmute the card and check the device volume and global mute. |
 | Clicking a snapshot only updates the photo | Set `actions.paused.tap` to `fullscreen_live` as in the [camera grid](#open-a-live-camera-from-a-snapshot-grid). |
