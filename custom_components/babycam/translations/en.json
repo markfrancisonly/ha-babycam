@@ -10,12 +10,12 @@
       },
       "go2rtc": {
         "title": "Connect to go2rtc",
-        "description": "go2rtc sends video from your cameras in a format your browser can play. Frigate includes go2rtc. You can also run it separately.\n\nEnter the address Home Assistant uses to reach go2rtc. These examples show what to look for.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Another computer** (example with a secure reverse proxy)  \n  `wss://cctv.example.com/live/webrtc`",
+        "description": "Babycam uses go2rtc as its WebRTC signaling server. Home Assistant relays the messages that set up each live stream.\n\nEnter the address Home Assistant uses to reach Frigate’s built-in go2rtc server or a standalone server.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Secure reverse proxy**  \n  `wss://cctv.example.com/live/webrtc`",
         "data": {
-          "url": "go2rtc server address"
+          "url": "WebSocket base URL"
         },
         "data_description": {
-          "url": "Include any path your server needs. Leave off /api/ws and the camera name."
+          "url": "Include the proxy path if needed. Babycam adds /api/ws and the stream name."
         }
       }
     },
@@ -45,12 +45,12 @@
       },
       "go2rtc": {
         "title": "Connect to go2rtc",
-        "description": "go2rtc sends video from your cameras in a format your browser can play. Frigate includes go2rtc. You can also run it separately.\n\nEnter the address Home Assistant uses to reach go2rtc. These examples show what to look for.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Another computer** (example with a secure reverse proxy)  \n  `wss://cctv.example.com/live/webrtc`",
+        "description": "Babycam uses go2rtc as its WebRTC signaling server. Home Assistant relays the messages that set up each live stream.\n\nEnter the address Home Assistant uses to reach Frigate’s built-in go2rtc server or a standalone server.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Secure reverse proxy**  \n  `wss://cctv.example.com/live/webrtc`",
         "data": {
-          "url": "go2rtc server address"
+          "url": "WebSocket base URL"
         },
         "data_description": {
-          "url": "Include any path your server needs. Leave off /api/ws and the camera name."
+          "url": "Include the proxy path if needed. Babycam adds /api/ws and the stream name."
         }
       },
       "network": {
