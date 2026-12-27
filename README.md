@@ -4,6 +4,13 @@ Babycam is a Home Assistant integration and dashboard card for watching and
 listening to cameras. It works with Home Assistant’s built-in WebRTC,
 Frigate’s built-in go2rtc server, or a separate go2rtc server.
 
+Babycam was built to provide an unstoppable audio/video stream for use
+as a baby monitor.
+
+At the time of conception, other implementations lacked a robust
+connection retry loop. On failure, the camera would permanently stop
+streaming. Not appropriate for a babycam.
+
 A quiet room can look exactly like a frozen picture. Babycam shows when
 the stream is active, makes stale pictures easy to spot and keeps trying
 to reconnect while you’re monitoring.
