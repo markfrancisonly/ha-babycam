@@ -2301,6 +2301,11 @@ class WebRTCbabycam extends HTMLElement {
                     right: 10px;
                     transform: translateY(-50%);
                     z-index: 5;
+                    /* Hidden controls still reserve space. Let clicks there reach the picture. */
+                    pointer-events: none;
+                }
+                .ptz > div {
+                    pointer-events: auto;
                 }
                 .ptz {
                     display: flex;
