@@ -3,12 +3,12 @@
     "step": {
       "user": {
         "title": "Connect Babycam to go2rtc",
-        "description": "Enter the address Home Assistant uses to reach go2rtc. Babycam adds the stream path for each camera.",
+        "description": "go2rtc is a server that lets your browser play live video from your cameras. You can use Frigate’s built-in go2rtc server or run one separately. Babycam requests each live stream through Home Assistant, so enter the address Home Assistant uses to reach go2rtc.",
         "data": {
           "url": "WebSocket address"
         },
         "data_description": {
-          "url": "Use wss://cameras.example.com or, on the same host, ws://frigate:1984. Omit /api/ws."
+          "url": "For Frigate on the same Docker host, try ws://frigate:1984. For a reverse proxy, include its path, as in wss://cctv.example.com/live/webrtc. Omit /api/ws."
         }
       }
     },
@@ -31,11 +31,12 @@
       },
       "go2rtc": {
         "title": "go2rtc connection",
+        "description": "go2rtc is a server that lets your browser play live video from your cameras. You can use Frigate’s built-in go2rtc server or run one separately. Babycam requests each live stream through Home Assistant, so enter the address Home Assistant uses to reach go2rtc.",
         "data": {
           "url": "WebSocket address"
         },
         "data_description": {
-          "url": "Use the address Home Assistant can reach. Include any proxy prefix and omit /api/ws."
+          "url": "For Frigate on the same Docker host, try ws://frigate:1984. For a reverse proxy, include its path, as in wss://cctv.example.com/live/webrtc. Omit /api/ws."
         }
       },
       "network": {
