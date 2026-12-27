@@ -59,14 +59,15 @@ Restart Home Assistant, then continue with setup.
 ## Choose a video source
 
 If setup didn’t open after installation, go to **Settings → Devices &
-services → Add integration** and select **Babycam**. Pick how you want
-Babycam to get live video. One choice applies to all your dashboards.
+services → Add integration** and select **Babycam**. This sets the default
+video source across dashboards. To change it, open **Settings → Devices &
+services → Babycam → Live video source**.
 
 ### Home Assistant
 
-**Unsure which to pick? Start with Home Assistant (built-in WebRTC).**
-You only need the camera’s entity ID. You can change the video source later
-under **Settings → Devices & services → Babycam → Live video source**.
+Babycam selects the camera by its entity ID. WebRTC signaling uses the
+browser’s existing authenticated WebSocket connection to Home Assistant.
+No separate server address is required.
 
 Home Assistant normally [sets up go2rtc automatically](https://www.home-assistant.io/integrations/go2rtc/)
 on Home Assistant OS and Container when you use the default configuration.
@@ -76,10 +77,11 @@ Frigate option below.
 
 ### Frigate or another go2rtc server
 
-Choose this if you have a named stream in go2rtc. For example, a camera
-might have a high-resolution stream for recording and a smaller stream for
-a wall tablet. Frigate includes go2rtc, so you can use the streams you’ve
-already set up in Frigate.
+Babycam uses go2rtc as its WebRTC signaling server. Home Assistant
+authenticates the user and relays signaling between the browser and go2rtc
+to establish each live stream. Frigate includes go2rtc. The card’s `stream`
+option selects a named feed, such as a lower-resolution stream for a wall
+tablet.
 
 Enter the address Home Assistant uses to reach go2rtc. Leave off `/api/ws`
 and the camera name. Save the address once.
@@ -430,16 +432,24 @@ settings. These settings apply across dashboards.
 - **Live video source** switches between Home Assistant and go2rtc.
   Babycam saves your go2rtc address if you switch away. Reload open
   dashboards after changing the source.
-- Open **STUN and TURN servers** if go2rtc cameras work at home but fail
-  on other networks. Home Assistant manages its own settings for built-in
-  WebRTC. STUN helps establish a direct connection. TURN relays media when
-  a direct connection fails. Start with the default STUN server. If you
-  have a TURN service, select **Add a server**, enter the addresses supplied
-  by your provider, one per line, then enter its username and password.
-  For example, a TLS relay on port 443 might use
-  `turns:relay.example.com:443?transport=tcp`.
+- Open **STUN and TURN servers** to configure WebRTC in the browser
+  for Frigate or another go2rtc server. Built-in WebRTC uses
+  the ICE servers supplied by Home Assistant. A card’s `ice_servers`
+  setting overrides either list.
 - **Developer mode** loads JavaScript changes from disk on a dashboard
   reload. Leave it off for normal use.
+
+### How the browser connects
+
+**STUN** lets the browser discover its public IP address and port for a
+direct connection. **TURN** relays audio and video when the browser can’t
+connect directly. A relay can help when a camera works on the local network
+but fails on a mobile or restricted network.
+
+If you use a TURN service with go2rtc, open **STUN and TURN servers → Add
+a server**. Enter the addresses from your provider, one per line, and the
+TURN username and password. For example, a TLS relay on port 443 might use
+`turns:relay.example.com:443?transport=tcp`.
 
 Saved TURN passwords stay out of the editor. Leave the password blank to
 keep it for the same addresses and username. If either changes, re-enter
