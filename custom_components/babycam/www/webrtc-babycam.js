@@ -79,6 +79,7 @@ class WebRTCsession {
     })();
 
     // Timeout configurations in milliseconds
+    static START_RETRY_MS = 3000;
     static SIGNALING_TIMEOUT_MS = 10000;
     static ICE_TIMEOUT_MS = 10000;
     static RENDERING_TIMEOUT_MS = 10000;
@@ -122,6 +123,7 @@ class WebRTCsession {
         this.videoPressure = 0;
         this.lastInterestDate = Date.now();
         this.lastTickDate = 0;
+        this.startRetryAt = 0;
         this.parked = null;                  // background park reason: 'muted' | 'expired' | 'user' | null
         // Snapshot tiles stay parked when their fullscreen overlay goes live.
         this.viewerPaused = config.start === 'image';
@@ -683,8 +685,11 @@ class WebRTCsession {
                 // WebRTC disabled by configuration
             }
             else if (!call || call.reconnectDate === 0) {
-                call = await this.startCall();
-                this.state.activeCall = call;
+                // Limit only automatic retries. A kick or explicit restart goes first.
+                if (!id || call || now >= this.startRetryAt) {
+                    call = await this.startCall();
+                    this.state.activeCall = call;
+                }
             }
             else if (Date.now() < call.reconnectDate) {
                 // Connecting or previously connected, extend reconnection if streaming
@@ -1337,17 +1342,22 @@ class WebRTCsession {
             this.trace(this.lastError);
             this.setStatus('error');
 
-            // Only genuine establishment failures count against audio-only shedding;
-            // deliberate teardowns (park, pagehide, visible-restore restart) must not.
-            if (call.videoShed && !call.everConnected) this.noteAudioOnlyFailure();
-
-            await this.endCall(call);
+            this.endFailedStart(call);
             return null;
         }
 
         return call;
     }
-    
+
+    endFailedStart(call) {
+        if (call.videoShed) this.noteAudioOnlyFailure();
+
+        // Retry once on the next tick. Space repeated failures from the start
+        // of the attempt so a slow failure never incurs an extra wait.
+        this.startRetryAt = call.startDate + (this.startRetryAt ? WebRTCsession.START_RETRY_MS : 0);
+        this.endCallFast(call); // No live frame to replace. The snapshot loop continues.
+    }
+
     async endCall(call) {
 
         if (!call) return;
@@ -1452,13 +1462,8 @@ class WebRTCsession {
 
             this.trace('Negotiation needed');
 
-            if (!call.signalingChannel || !call.signalingChannel.isOpen) {
-                this.trace('Signaling channel unavailable for renegotiation; restarting call');
-                this.restartCall(call);
-                return;
-            }
-
             try {
+                if (!call.signalingChannel?.isOpen) throw new Error('Signaling channel is not available.');
                 // No options: the m-lines are fully defined by the transceivers set up in
                 // startCall (including video shedding). voiceActivityDetection was removed
                 // from the spec, offerToReceive* are legacy and would re-add a recvonly
@@ -1472,14 +1477,9 @@ class WebRTCsession {
                 if (isStale()) { this.trace('Overlapping session event ignored'); return; }
                 this.trace('Local description set successfully.');
 
-                 if (call.signalingChannel) {
-                    this.extendCallTimeout(call, WebRTCsession.SIGNALING_TIMEOUT_MS);
-                    await call.signalingChannel.sendOffer(offer);
-                    this.trace('Offer sent via signaling channel.');
-                }
-                else {
-                    throw new Error('Signaling channel is not available.');
-                }
+                this.extendCallTimeout(call, WebRTCsession.SIGNALING_TIMEOUT_MS);
+                await call.signalingChannel.sendOffer(offer);
+                this.trace('Offer sent via signaling channel.');
 
             } catch (err) {
                 // A call ended mid-negotiation rejects the suspended awaits; that is
@@ -1489,7 +1489,10 @@ class WebRTCsession {
                 this.lastError = `Error negotiating WebRTC call. ${err.name}: ${err.message}`;
                 this.trace(this.lastError);
                 this.setStatus('error');
-                this.restartCall(call); // Ensure restart on failure
+                // A proxy can open and then fail before the first offer is sent.
+                // Only restart immediately if we lost an established connection.
+                if (call.everConnected) this.restartCall(call);
+                else this.endFailedStart(call);
             }
         };
         
@@ -1502,6 +1505,7 @@ class WebRTCsession {
             switch (connectionState) {
                 case "connected":
                     call.everConnected = true;
+                    this.startRetryAt = 0;
                     if (call.videoShed) this.audioOnlyFailures = 0;
                     this.setStatus('connected');
                     this.eventTarget.dispatchEvent(new CustomEvent('connected', { detail: {connected: true} }));
@@ -6272,7 +6276,8 @@ class BackgroundManager {
 
         const bus = session.eventTarget;
         bus.addEventListener('heartbeat', () => {
-            if (session.background && session.state.cards.size > 0) this.noteAlive(session.key);
+            if (!session.background) return;
+            if (session.state.cards.size > 0) this.noteAlive(session.key);
             this.refreshDockThrottled();
         });
         bus.addEventListener('status', () => this.refreshDockThrottled());
@@ -6998,6 +7003,13 @@ class WebRTCbabycamDock extends HTMLElement {
             return;
         }
 
+        if (this.undo && !this.hasAttribute('expanded')) this.expand(true);
+
+        // Keep the same controls under the pointer across heartbeats. Only the
+        // displayed rows and undo label matter, not lease timestamps or timers.
+        const view = JSON.stringify([chips, this.undo?.key, this.undo?.name]);
+        if (view === this.lastView) return;
+
         const order = ['error', 'blocked', 'expired', 'connecting', 'elsewhere', 'suspended', 'live'];
         const worst = order.find(s => chips.some(c => c.state === s)) ?? 'live';
         const count = this.shadowRoot.querySelector('.chip .count');
@@ -7029,10 +7041,7 @@ class WebRTCbabycamDock extends HTMLElement {
         }
 
         this.shadowRoot.querySelector('.panel').innerHTML = html;
-
-        if (this.undo && !this.hasAttribute('expanded')) {
-            this.expand(true);                     // keep the UNDO reachable
-        }
+        this.lastView = view;
     }
 }
 

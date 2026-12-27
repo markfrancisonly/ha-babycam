@@ -98,12 +98,13 @@ test('closing while the video source loads prevents signing and opening either t
 const nativeIce = [{ urls: 'stun:ha.test' }];
 const proxyIce = [{ urls: 'stun:proxy.test' }];
 
-function signaling(config) {
+function signaling(config, globals = {}) {
     const requests = [];
     const sockets = [];
     const { Session, hass } = dashboard({
         URL,
         setTimeout: (...args) => setTimeout(...args).unref(),
+        ...globals,
         WebSocket: class extends EventTarget {
             static OPEN = 1;
             constructor(url) {
@@ -275,4 +276,74 @@ test('direct go2rtc URLs preserve paths, encryption and explicit stream names', 
         assert.deepEqual(requests, []);
         await camera.terminate();
     }
+});
+
+function timedProxy() {
+    let now = 1e12;
+    class Clock extends Date { static now() { return now; } }
+    return {
+        ...signaling({ video_source: 'go2rtc' }, { Date: Clock }),
+        advance(ms) { now += ms; },
+    };
+}
+
+test('repeated startup failures spare the server while monitoring and manual recovery continue', async () => {
+    for (const background of [false, true]) {
+        const { session, hass, advance } = timedProxy();
+        const camera = session({ audio: true, background, background_mute_policy: 'keep' });
+        camera.state.cards.add({ config: { image_interval: 0 }, isVisibleInViewport: !background });
+        let beats = 0;
+        let snapshots = 0;
+        const attempts = [];
+        const online = hass.callWS;
+        hass.callWS = async () => { attempts.push(beats); throw new Error('offline'); };
+        camera.fetchImage = async () => { snapshots++; };
+        camera.eventTarget.addEventListener('heartbeat', () => beats++);
+
+        for (let i = 0; i < 60; i++) {
+            await camera.play(camera.watchdogTimeoutId);
+            advance(1000);
+        }
+        assert.equal(beats, 60);
+        assert.deepEqual(attempts.slice(0, 4), [0, 1, 4, 7]);
+        assert.equal(attempts.length, 21);
+        assert.equal(snapshots, 0);
+        assert.equal(camera.state.calls.size, 0);
+        assert.equal(camera.audioOnlyFailures, background ? 2 : 0);
+
+        hass.callWS = online;
+        camera.kick();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(camera.activeCall.signalingChannel.isOpen, true);
+        await camera.terminate();
+    }
+});
+
+test('losing the socket before or during an offer cannot bypass the startup retry limit', async () => {
+    const { session, sockets, advance } = timedProxy();
+    const camera = session();
+    let restarts = 0;
+    camera.restartCall = () => restarts++;
+
+    for (const beforeOffer of [true, false]) {
+        await camera.play(camera.watchdogTimeoutId);
+        const { peerConnection: peer, signalingChannel: channel } = camera.activeCall;
+        if (beforeOffer) channel.close();
+        else peer.setLocalDescription = async () => channel.close();
+        await peer.onnegotiationneeded();
+        assert.equal(restarts, 0);
+        assert.equal(camera.activeCall, null);
+        advance(1000);
+    }
+    await camera.play(camera.watchdogTimeoutId);
+    assert.equal(sockets.length, 2);
+    advance(2000);
+    await camera.play(camera.watchdogTimeoutId);
+    const call = camera.activeCall;
+    call.peerConnection.connectionState = 'connected';
+    call.peerConnection.onconnectionstatechange();
+    call.signalingChannel.close();
+    await call.peerConnection.onnegotiationneeded();
+    assert.equal(restarts, 1);
+    await camera.terminate();
 });

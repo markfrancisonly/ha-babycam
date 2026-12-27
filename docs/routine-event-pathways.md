@@ -209,11 +209,12 @@ This is the heart of the "unstoppable stream" guarantee. `play(id)`
 4. Decide the connection action:
    - **Video deferred** → end any active call, fall back to image loop (§10).
    - **Audio+video both disabled** → do nothing (WebRTC off).
-   - **No call / expired (`reconnectDate===0`)** → `startCall()` (§5).
+   - **No call** → `startCall()` (§5) when the next retry is due (§12).
+     An explicit restart (`reconnectDate===0`) can start immediately.
    - **Within deadline (`now < reconnectDate`)** → if live, extend deadline by
      `RENDERING_TIMEOUT_MS` and (if stats on) sample peer stats.
-   - **Past deadline** → log "Play watchdog timeout", `endCall()` (next tick
-     reconnects).
+   - **Past deadline** → extend the deadline if playback continued while the
+     browser delayed the watchdog. Otherwise end the call and retry in the same tick.
 5. Update statistics (if enabled), recompute `live`, dispatch `heartbeat {live}`.
 6. **Reschedule:** in `finally`, always re-arm the timer aligned to the next 1 s
    boundary or the call's `reconnectDate`, whichever is sooner
@@ -224,13 +225,15 @@ stateDiagram-v2
     [*] --> ImageLoop
     ImageLoop --> Deferred: isVideoDeferred
     ImageLoop --> Idle: a/v disabled
-    ImageLoop --> Start: no call / reconnectDate==0
+    ImageLoop --> Start: retry due / explicit restart
+    ImageLoop --> Heartbeat: waiting for retry
     ImageLoop --> Extend: now < reconnectDate (live)
     ImageLoop --> Timeout: now >= reconnectDate
     Deferred --> EndCall
     Start --> Connecting
     Extend --> Heartbeat
-    Timeout --> EndCall
+    Timeout --> Extend: playback continued during delay
+    Timeout --> Start: end expired call and retry
     EndCall --> Heartbeat
     Connecting --> Heartbeat
     Heartbeat --> Reschedule
@@ -520,9 +523,16 @@ errors; renegotiation on a closed channel; media `error`/`stalled`/`waiting`.
 
 **Flow:**
 
-- `onconnectionstatechange` failure → `restartCall` ([:1047](../custom_components/babycam/www/webrtc-babycam.js)).
-- `restartCall` ([:546](../custom_components/babycam/www/webrtc-babycam.js)) ends the call, clears the watchdog,
-  forces `reconnectDate=0`, and calls `play()` → next tick starts a fresh call.
+- If setup fails while opening the signaling channel or sending the first offer,
+  the watchdog retries on its next tick. After a second failure, it spaces
+  automatic attempts at least three seconds apart, measured from the previous
+  start. Heartbeats and snapshot updates continue. A successful connection
+  resets the delay.
+- If the peer fails after sending the offer but before connecting, the watchdog
+  waits for the existing connection deadline.
+- If an established connection fails or renegotiation fails, `restartCall()`
+  ends the call and runs `play()` immediately. A temporary disconnect gets
+  time to recover before Babycam restarts the call.
 - Media `waiting`/`stalled`/`error` mark the media stale and (for video) defer video;
   in background-audio mode they instead restart the call to keep audio alive
   ([:3477](../custom_components/babycam/www/webrtc-babycam.js), [:3486](../custom_components/babycam/www/webrtc-babycam.js), [:3524](../custom_components/babycam/www/webrtc-babycam.js)).

@@ -28,14 +28,17 @@ function dashboard(globals = {}) {
     };
     const window = { document, location: { search: '' }, addEventListener() {} };
     document.defaultView = window;
-    const { Card, Session, Alarm } = runInNewContext(source + '\n;({ Card: WebRTCbabycam, Session: WebRTCsession, Alarm: StreamAlarm })', {
+    const classes = runInNewContext(source + `
+        ;({ Card: WebRTCbabycam, Session: WebRTCsession, Alarm: StreamAlarm,
+            Dock: WebRTCbabycamDock, BackgroundManager })
+    `, {
         window, document, EventTarget, CustomEvent, URLSearchParams, HTMLElement: class {},
         setTimeout, clearTimeout, ...globals,
         customElements: { get() {}, define() {} }, setInterval() {}, clearInterval() {},
     });
-    Session.unmuteEnabled = true; // Skip the autoplay probe in Node.
+    classes.Session.unmuteEnabled = true; // Skip the autoplay probe in Node.
     return {
-        Card, Session, Alarm, hass, window, document,
+        ...classes, hass, window, document,
         open: data => receive({ event_type: 'babycam_open', data: structuredClone(data) }),
         close: () => receive({ event_type: 'babycam_close' }),
         overlay: () => [...mounted].find(el => el.id === 'babycam-remote-overlay'),
