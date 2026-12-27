@@ -10,7 +10,7 @@
       },
       "go2rtc": {
         "title": "Connect to go2rtc",
-        "description": "Babycam uses go2rtc as its WebRTC signaling server. Home Assistant relays the messages that set up each live stream.\n\nEnter the address Home Assistant uses to reach Frigate’s built-in go2rtc server or a standalone server.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Secure reverse proxy**  \n  `wss://cctv.example.com/live/webrtc`",
+        "description": "Babycam uses go2rtc as its WebRTC signaling server. Home Assistant authenticates the user and relays signaling between the browser and go2rtc to establish each live stream.\n\nEnter the address Home Assistant uses to reach Frigate’s built-in go2rtc server or a standalone server.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Secure reverse proxy**  \n  `wss://cctv.example.com/live/webrtc`",
         "data": {
           "url": "WebSocket base URL"
         },
@@ -45,7 +45,7 @@
       },
       "go2rtc": {
         "title": "Connect to go2rtc",
-        "description": "Babycam uses go2rtc as its WebRTC signaling server. Home Assistant relays the messages that set up each live stream.\n\nEnter the address Home Assistant uses to reach Frigate’s built-in go2rtc server or a standalone server.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Secure reverse proxy**  \n  `wss://cctv.example.com/live/webrtc`",
+        "description": "Babycam uses go2rtc as its WebRTC signaling server. Home Assistant authenticates the user and relays signaling between the browser and go2rtc to establish each live stream.\n\nEnter the address Home Assistant uses to reach Frigate’s built-in go2rtc server or a standalone server.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Secure reverse proxy**  \n  `wss://cctv.example.com/live/webrtc`",
         "data": {
           "url": "WebSocket base URL"
         },
