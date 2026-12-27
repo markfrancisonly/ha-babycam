@@ -1,8 +1,10 @@
 """Tests for Babycam backend helpers."""
 
+import asyncio
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.components.http import KEY_HASS
@@ -189,6 +191,58 @@ def test_signaling_url_requires_stream_name() -> None:
 
     with pytest.raises(ValueError, match="stream name"):
         signaling_url(hass, "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("end", ["browser", "server", "error", "cancel"])
+async def test_proxy_finishes_both_forwarders(monkeypatch, end):
+    client, upstream = AsyncMock(closed=False), AsyncMock()
+    session = MagicMock()
+    session.ws_connect.return_value.__aenter__.return_value = upstream
+    monkeypatch.setattr(babycam.utils, "validate_signed_request", lambda _: True)
+    monkeypatch.setattr(babycam.web, "WebSocketResponse", lambda **_: client)
+    monkeypatch.setattr(babycam, "async_get_clientsession", lambda _: session)
+    request = SimpleNamespace(
+        app={KEY_HASS: SimpleNamespace(data={DOMAIN: {CONF_URL: "ws://go2rtc"}})},
+        query={"entity": "porch"},
+        remote="127.0.0.1",
+        host="localhost",
+        scheme="http",
+        headers={},
+    )
+    started = asyncio.Event()
+    tasks = {}
+    reads = {client: asyncio.Future(), upstream: asyncio.Future()}
+
+    async def forward(source, target):
+        tasks[source] = asyncio.current_task()
+        if len(tasks) == 2:
+            started.set()
+        await reads[source]
+
+    monkeypatch.setattr(babycam, "_websocket_forward", forward)
+    async with asyncio.timeout(2):
+        handler = asyncio.create_task(babycam.WebSocketView().get(request))
+        await started.wait()
+        if end == "cancel":
+            handler.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await handler
+        else:
+            if end == "error":
+                reads[upstream].set_exception(OSError("stream lost"))
+            else:
+                reads[client if end == "browser" else upstream].set_result(None)
+            assert await handler is client
+
+    assert all(task.done() for task in tasks.values())
+    if end == "error":
+        client.send_json.assert_awaited_once_with(
+            {"type": "error", "value": "stream lost"}
+        )
+    else:
+        client.send_json.assert_not_awaited()
+    client.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio

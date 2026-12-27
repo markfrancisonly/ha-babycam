@@ -291,17 +291,27 @@ class WebSocketView(HomeAssistantView):
                 autoping=False,
                 headers=headers,
             ) as upstream:
-                await asyncio.wait(
-                    [
-                        asyncio.create_task(_websocket_forward(client, upstream)),
-                        asyncio.create_task(_websocket_forward(upstream, client)),
-                    ],
-                    return_when=asyncio.FIRST_COMPLETED,
+                forwarders = (
+                    asyncio.create_task(_websocket_forward(client, upstream)),
+                    asyncio.create_task(_websocket_forward(upstream, client)),
                 )
+                try:
+                    done, _ = await asyncio.wait(
+                        forwarders, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for task in done:
+                        task.result()
+                finally:
+                    # Neither reader may outlive the proxy, even on request cancellation.
+                    for task in forwarders:
+                        task.cancel()
+                    await asyncio.gather(*forwarders, return_exceptions=True)
         except Exception as err:  # noqa: BLE001 - websocket/network boundary
             _LOGGER.debug("Babycam signaling proxy failed: %s", err)
             if not client.closed:
                 await client.send_json({"type": "error", "value": str(err)})
+        finally:
+            await client.close()
 
         return client
 
