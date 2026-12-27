@@ -450,6 +450,14 @@ class WebRTCsession {
         return this.isStreaming && this.isAnyCardPlaying;
     }
 
+    get wantsAlarm() {
+        // Off screen or paused on purpose, nobody is relying on this camera.
+        return !this.isTerminated && !this.viewerPaused && (!this.parked || this.parked === 'muted')
+            && (this.config.video !== false || this.config.audio !== false)
+            && [...this.state.cards].some(card => card.config.alarm === 'disconnect'
+                && (card.isVisibleInViewport || this.background));
+    }
+
     get isAnyCardPlayingVideo() {
         const hasCardPlayingVideo = [...this.state.cards].some(card => card.isPlayingVideoActive === true);
         return hasCardPlayingVideo;
@@ -1900,6 +1908,106 @@ class WebRTCsession {
         }
     }
 
+}
+
+/**
+ * Sound for cards with `alarm: disconnect` whose stream has stopped. One sound covers
+ * every lost camera on the page. A tap or key silences it until that camera
+ * plays again.
+ */
+class StreamAlarm {
+    static DELAY_MS = 20000;    // a routine reconnect finishes sooner
+    static REPEAT_MS = 5000;
+    static VOLUME = 0.35;
+
+    static start() {
+        if (this.started) return;
+        this.started = true;
+        // Browsers allow sound only after one of these.
+        for (const type of ['keydown', 'mousedown', 'touchend']) {
+            document.addEventListener(type, () => this.onGesture(), true);
+        }
+        setInterval(() => this.check(), 1000);
+    }
+
+    static check() {
+        const now = Date.now();
+        this.overdue = [];
+        for (const session of WebRTCsession.sessions.values()) {
+            if (session.ownerWindow !== window) continue;
+            if (!session.wantsAlarm || session.hasLivePlayback) {
+                session.lostSince = null;
+                session.alarmSilenced = false;
+                continue;
+            }
+            session.lostSince ??= now;
+            if (!session.alarmSilenced && now - session.lostSince >= this.DELAY_MS) this.overdue.push(session);
+        }
+        if (!this.overdue.length || WebRTCsession.globalMute) {
+            if (this.sounding) this.stop();
+        }
+        else if (!this.sounding || now - this.lastRing >= this.REPEAT_MS) {
+            this.sounding = true;
+            this.lastRing = now;
+            this.ring();
+        }
+    }
+
+    static onGesture() {
+        if (this.sounding) {
+            for (const session of this.overdue) session.alarmSilenced = true;
+            this.stop();
+        }
+        if (this.unlocked) return;
+        this.context ??= new AudioContext();
+        this.context.resume().then(() => {
+            this.unlocked = true;
+            if (!this.sounding) this.context.suspend();
+        }).catch(noop);
+    }
+
+    static stop() {
+        this.sounding = false;
+        this.context?.suspend().catch(noop);
+    }
+
+    static ring() {
+        this.context ??= new AudioContext();
+        if (this.context.state === 'running') {
+            this.playNotes();
+            return;
+        }
+        // Without a gesture this can stay pending. Never queue more than one.
+        this.resuming ??= this.context.resume()
+            .then(() => { if (this.sounding) this.playNotes(); })
+            .catch(noop)
+            .finally(() => { this.resuming = null; });
+    }
+
+    // A falling two-note call, played twice. The soft edges and low pitch nag
+    // without startling. The octave carries on small tablet speakers.
+    static playNotes() {
+        const ctx = this.context;
+        for (const [offset, pitch] of [[0, 740], [0.26, 554], [0.72, 740], [0.98, 554]]) {
+            const start = ctx.currentTime + offset;
+            const envelope = ctx.createGain();
+            envelope.gain.setValueAtTime(0, start);
+            envelope.gain.linearRampToValueAtTime(this.VOLUME, start + 0.02);
+            envelope.gain.setValueAtTime(this.VOLUME, start + 0.14);
+            envelope.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+            envelope.connect(ctx.destination);
+            for (const [octave, level] of [[1, 1], [2, 0.25]]) {
+                const tone = ctx.createOscillator();
+                const mix = ctx.createGain();
+                tone.type = 'triangle';
+                tone.frequency.value = pitch * octave;
+                mix.gain.value = level;
+                tone.connect(mix).connect(envelope);
+                tone.start(start);
+                tone.stop(start + 0.25);
+            }
+        }
+    }
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4006,6 +4114,7 @@ class WebRTCbabycam extends HTMLElement {
             "video": true,
             "audio": true,
             "muted": true,
+            "alarm": false,
             "debug": false,
             "stats": false,
             "microphone": false,
@@ -4037,6 +4146,7 @@ class WebRTCbabycam extends HTMLElement {
           };
 
         const mergedConfig = Object.assign({}, defaultConfig, config); 
+        if (mergedConfig.alarm === 'disconnect') StreamAlarm.start();
 
         mergedConfig.image_expiry = Math.max(33, mergedConfig.image_expiry);
         if (mergedConfig.image_interval != 0){
@@ -6553,6 +6663,7 @@ class BackgroundManager {
     }
 
     onWorkerTick() {
+        StreamAlarm.check();    // its own timer is throttled in a hidden tab
         const now = Date.now();
         for (const session of WebRTCsession.sessions.values()) {
             if (session.ownerWindow !== window || session.isTerminated) continue;

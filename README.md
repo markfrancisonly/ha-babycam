@@ -202,8 +202,20 @@ designed for a screen you might leave running for hours.
   share a single stream. A snapshot tile uses a separate session so it
   can stay on stills while you watch the live camera in fullscreen.
 
-**Babycam doesn’t sound an alarm if the stream stops.** When listening
-without watching, check the dot or the background dock from time to time.
+**Hear when a camera drops.** Set `alarm: disconnect` on the card. After
+about half a minute without live playback, Babycam plays a two-note call
+every five seconds until the camera returns or you tap the page. It sounds
+even if the camera is muted.
+
+```yaml
+type: custom:webrtc-babycam
+entity: camera.nursery
+alarm: disconnect
+```
+
+Tap the page once after it loads so the browser allows sound. The alarm
+can’t play while the device is asleep or the browser is suspended. Test it
+on the device you plan to use. Without the alarm, check the dot or the dock.
 
 ## Listen and talk
 
@@ -487,6 +499,7 @@ default behavior when you omit a key.
 | `video` | `true` | Set `false` for audio only. Disable both tracks for still images only. |
 | `audio` | `true` | Receive the camera's audio track. Set `false` if you never need sound. |
 | `muted` | `true` | Start with the speaker muted. Set `false` to request sound. |
+| `alarm` | `false` | Set `disconnect` to sound a repeating two-note call when this camera has been down for about half a minute. A tap or key silences it until the camera returns. |
 | `allow_mute` | `true` | Allow the viewer to toggle sound. |
 | `allow_pause` | `false` | Honor pauses made with native media controls when those controls are visible. |
 | `allow_microphone` | `false` | Show a microphone control for two-way talk. The browser needs microphone permission and the camera stream must support talkback. |
