@@ -6,12 +6,14 @@ the highest-risk changes are exercised first.
 
 ## Setup
 
+`VERSION` below is the `version` in `custom_components/babycam/manifest.json`.
+
 1. Install/update `custom_components/babycam`, restart Home Assistant, and confirm
-   `/babycam/webrtc-babycam.js?v=2026.7.2` is the only Babycam dashboard resource
+   the only Babycam dashboard resource starts with `/babycam/webrtc-babycam.js?v=VERSION`
    (or hard-reload with DevTools open and "Disable cache" checked).
-2. Confirm the load: the console banner must read `WebRTC Babycam v2026.7.2`.
+2. Confirm the load: the console banner must read `WebRTC Babycam vVERSION`.
 3. Enable tracing: append `?debug` to the dashboard URL, or press `Shift+D` on the
-   dashboard. The overlay's first line shows `webrtc-babycam v2026.7.2` — if the version
+   dashboard. The overlay's first line shows `webrtc-babycam vVERSION` — if the version
    is missing or old, you are testing cached code; stop and fix that first.
 4. Useful trace lines referenced below: `STATE <status>`, `Background parked: <reason>`,
    `Background unparked`, `Play watchdog starved <n>ms`, `Holding background stream as
