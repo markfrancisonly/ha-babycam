@@ -1,40 +1,43 @@
 # WebRTC Babycam
 
-Webrtc babycam is a webrtc camera client implementation built to provide an unstoppable audio/video stream for use as a baby monitor. 
+WebRTC Babycam is a Home Assistant dashboard card and integration for
+continuous camera monitoring. It uses WebRTC for low-latency video and audio.
 
-With this goal in mind, standard video html element behaviors are overridden for continuous monitoring:
-- Robust connection retry loops forever.
-- 'Live' indicator provides positive confirmation that stream is playing.
-- Fallback to image polling.
-- Video stoppage / pause is reversed.
-- Autoplay audio with reliable fallback to muted play. 
-- Background audio mode allows client app to be sent to the background and continue streaming audio.
+## Why continuous monitoring needs different playback behavior
 
-### Background
+A quiet room and a frozen video can look identical. When you use a camera
+as a baby monitor, you need to know whether the picture is still updating.
+If the connection drops, the feed should recover without a page reload.
 
-When my daughter was born, I tried multiple options to stream a high quality video feed to be used as a baby monitor. Suprisingly, existing webrtc implementations lacked a  connection retry loop. Meaning, on failure, the video feed would permanently stop streaming - Not appropriate for a babycam. webrtc-babycam will retry the webrtc connection forever, for as long as the browser is running. 
+**Playback and pause.** By default, an HTML `<video>` element waits for the
+viewer or the page to start playback. The browser also honors a pause until
+the viewer or the page resumes playback. Babycam starts live video automatically,
+hides the native controls, and resumes unexpected pauses. With the default
+settings, a stray tap won't stop the feed.
 
-Most other implementations do not support unmuted autoplay. After an application restart, audio is stopped until manually reenabled. webrtc-babycam streams audio unmuted on restart when allowed by your browser.
+**Connection loss.** A browser can report that a WebRTC connection failed,
+but the page has to decide when to reconnect. Babycam checks for new video
+frames or incoming audio packets. The pulsing dot shows recent playback
+activity. If playback stalls, the dot fades and the card keeps trying to
+reconnect while monitoring is active. It requests fresh camera snapshots
+while waiting for video, if the camera provides them.
 
-Most webrtc browser client implementations present a poster, or no image, when the webrtc connection is down. webrtc-babycam presents a camera snapshot while establishing a webrtc connection or anytime an existing connection fails. Webrtc-babycam is built to support fallback to image polling. This ensures that a recent camera image can always be shown, before the WebRTC connection is established and continuously during disconnects.
+**Sound on startup.** Browsers often allow muted video to start automatically
+but require a tap or click before playing sound. Babycam starts muted by
+default. Set `muted: false` to request sound on startup. If the browser
+blocks it, video starts muted and you can tap the volume icon to unmute.
 
-HTML video elements are designed with recorded video playback in mind - in the browser, video streams are designed to be conveniently stopped. A single click or tap on the video element pauses the stream, which is an undesirable feature for continuous monitoring - A baby monitor should never be accidentally stopped. In this implementation, built-in audio/video controls are disabled, and stopped or paused video is automatically resumed.
-
-Additionally, background audio features allow you to monitor your baby on your iPhone and temporarily turn off the screen or switch apps while audio continues streaming.
-  
+**Background audio.** Enable [background mode](#background-mode--the-dock)
+to keep listening when the card is offscreen. The browser or operating system
+can still suspend playback when you switch apps or lock the screen.
 
 ## Features
 
-- Real-time two-way audio/video with near-zero latency. 
-- Image snapshots when not streaming
-- PTZ controls and service-based shortcuts
-- Background streaming (keeps connection and audio alive while offscreen)
-- Frame rate and bandwidth statistics 
-- Stream only audio, only video, or both audio and video. 
+- Video, audio, or both, with optional two-way talk
+- Snapshot tiles and live fullscreen popups
+- Pan, tilt, and zoom controls and Home Assistant service shortcuts
+- Frame rate and bandwidth statistics (`Shift+S`) and a debug log (`Shift+D`)
 
-- Debug (`Shift+D`) and stats (`Shift+S`) toggles
-
-  
 ## Installation
 
 ### HACS
@@ -91,7 +94,7 @@ first log line shows the loaded version.
 | **start** | `string` | `live` | `live`, `image` | `image` starts with snapshots and keeps a separate session from live cards. A tap refreshes the snapshot by default. Use `go_live` or `toggle_live` to start playback in the tile. Only `start: image` cards can switch back to snapshots. |
 | **muted** | `boolean` | `true` | `true`, `false` | Mute the player element on load. If `false`, the player attempts to play with audio enabled, but browsers often require user interaction to unmute. |
 | **microphone** | `boolean` | `false` | `true`, `false` | Enable *two-way audio* from the user’s microphone to the camera feed if the browser permits. |
-| **background** | `boolean` | `false` | `true`, `false` | If `true`, enables "background mode," where the audio continues to play when off-screen. |
+| **background** | `boolean` | `false` | `true`, `false` | Keep audio playing while the card is offscreen when the browser allows it. |
 | **fit** | `string` | `both` | `both`, `width`, `height` | Fullscreen-overlay framing. Media always keeps its own aspect ratio, centered; `fit` picks the axis it must fill — `both` letterboxes (contain), `width`/`height` fill that axis and crop the other symmetrically from the center. `babycam.open` accepts the same key per call. |
 | **fullscreen** | `string` | (optional)  | `"video"`, `null` | `"video"` opens a live overlay while a snapshot tile stays on snapshots. Omit it to keep the tile's current mode in fullscreen. |
 | **debug** | `boolean` | `false` | `true`, `false` | Enables verbose logging. Shows a translucent debug panel capturing debug/tracing messages. |
@@ -168,12 +171,9 @@ actions:
   fullscreen: { tap: close, double_tap: close, hold: none, swipe: close }
 ```
 
-In words: on a snapshot (image-first parked, or natively snapshot mode) tap
-refreshes the still and double-tap fullscreens in current mode; on live video
-tap stops it **only on `start: image` cards** (live-first cards never stop)
-and double-tap fullscreens; inside fullscreen any tap or swipe closes. Starting
-video is always an explicit config choice (`toggle_live`, `go_live`,
-`fullscreen_live`), never a default single tap.
+By default, a tap refreshes a snapshot. On live video, a tap switches back to
+snapshots **only on `start: image` cards**. Double-tap to open fullscreen,
+then tap or swipe to close it.
 
 Notes: taps pay a ~280 ms disambiguation delay only in contexts where the
 `tap` and `double_tap` verbs differ (same-verb taps dispatch instantly);
@@ -247,7 +247,7 @@ shortcuts:
     icon: mdi:lightbulb
     service: light.turn_on
     service_data:
-      entity_id: light.nursery
+      entity_id: light.porch
 ```
 
 ## Background mode & the dock
@@ -260,10 +260,10 @@ and **close** (stop the background stream, with a 5-second UNDO). If background 
 blocked by the browser's autoplay policy, the row says so — tapping it is the unmute gesture.
 After a reload, pinned cameras show as *suspended* chips; one tap reopens them.
 
-Background sessions are coordinated across tabs (only one tab streams a hidden camera),
-survive page lifecycle events (bfcache, tab freeze), shed video while nothing renders it,
-and park themselves — visibly, never silently — when audio cannot be heard. See
-[docs/background-mode.md](docs/background-mode.md) for the full design.
+Babycam coordinates background sessions across tabs and normally switches
+to audio only when the card is hidden. If the browser suspends the page,
+playback can stop. Check the dock when you return and tap a suspended
+camera to resume it. See [Background mode](docs/background-mode.md) for details.
 
 ## Keyboard Shortcuts
 
