@@ -198,7 +198,10 @@ with that integration and HA's built-in go2rtc):
   `aspect_ratio` (tile presentation) and frames media at its own ratio,
   centered; `fit: both | width | height` (default `both`) picks the axis the
   media must fill — `both` letterboxes, `width`/`height` fill that axis and
-  crop the other symmetrically from the center. Non-admin browsers receive
+  crop the other symmetrically from the center. Repeating the same
+  `babycam.open` while its overlay is still open keeps the video playing.
+  A changed configuration replaces the overlay. A browser that dismissed
+  it will open it again on the next broadcast. Non-admin browsers receive
   events via the integration's
   `babycam/subscribe` websocket command (arbitrary bus-event subscriptions
   are admin-only in HA).

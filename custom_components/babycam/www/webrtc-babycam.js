@@ -6974,6 +6974,7 @@ try {
 (function () {
     const OVERLAY_ID = 'babycam-remote-overlay';
     let overlay = null;
+    let remoteConfigKey = null;
     let hassPump = null;
 
     function getHass() {
@@ -6983,6 +6984,7 @@ try {
     let overlayOnClose = null;
 
     function closeOverlay() {
+        remoteConfigKey = null;
         if (hassPump) { clearInterval(hassPump); hassPump = null; }
         if (overlay) { overlay.remove(); overlay = null; }
         const cb = overlayOnClose;
@@ -7071,8 +7073,16 @@ try {
                 // subscribeMessage re-subscribes automatically on reconnect.
                 conn.subscribeMessage(
                     (msg) => {
-                        if (msg?.event_type === 'babycam_open') openOverlay(msg.data || {});
-                        else if (msg?.event_type === 'babycam_close') closeOverlay();
+                        if (msg?.event_type === 'babycam_open') {
+                            // Motion can restart the automation's close timer several
+                            // times. Replacing a playing <video> flashes black even
+                            // when the WebRTC session survives the replacement.
+                            const config = msg.data || {};
+                            const key = JSON.stringify(config);
+                            if (overlay?.isConnected && key === remoteConfigKey) return;
+                            openOverlay(config);
+                            if (overlay) remoteConfigKey = key;
+                        } else if (msg?.event_type === 'babycam_close') closeOverlay();
                     },
                     { type: 'babycam/subscribe' }
                 ).catch((err) => console.warn('babycam overlay: subscribe failed', err));
