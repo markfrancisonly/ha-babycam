@@ -1,6 +1,7 @@
 {
   "domain": "babycam",
   "name": "Babycam",
+  "after_dependencies": ["hassio"],
   "codeowners": ["@markfrancisonly"],
   "config_flow": true,
   "dependencies": ["http", "lovelace", "websocket_api"],

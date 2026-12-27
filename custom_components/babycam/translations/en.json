@@ -3,41 +3,92 @@
     "step": {
       "user": {
         "title": "Connect Babycam to go2rtc",
-        "description": "Babycam relays each card's WebRTC signaling to a go2rtc server — typically the one built into Frigate or Home Assistant's go2rtc add-on. Enter that server's WebSocket base address.",
+        "description": "Enter the address Home Assistant uses to reach go2rtc. Babycam adds the stream path for each camera.",
         "data": {
-          "url": "go2rtc WebSocket base address"
+          "url": "WebSocket address"
         },
         "data_description": {
-          "url": "ws:// for a server on your network (ws://frigate:1984), or wss:// including any path prefix when go2rtc sits behind a reverse proxy (wss://cctv.example.com/live/webrtc)."
+          "url": "Use wss://cameras.example.com or, on the same host, ws://frigate:1984. Omit /api/ws."
         }
       }
     },
     "error": {
-      "invalid_url": "Invalid URL"
+      "invalid_url": "Enter a ws:// or wss:// address without a query or fragment."
     },
     "abort": {
-      "already_configured": "Integration is already configured"
+      "already_configured": "Babycam is already set up. Open its settings to change the server."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Babycam Options",
+        "title": "Babycam settings",
+        "menu_options": {
+          "go2rtc": "go2rtc connection",
+          "network": "STUN and TURN servers",
+          "developer": "Developer mode"
+        }
+      },
+      "go2rtc": {
+        "title": "go2rtc connection",
         "data": {
-          "url": "go2rtc WebSocket base address",
-          "ice_servers": "Custom STUN/TURN servers (JSON)",
-          "dev_mode": "Developer mode (serve card live from disk)"
+          "url": "WebSocket address"
         },
         "data_description": {
-          "url": "The go2rtc server Babycam relays WebRTC signaling to (e.g. ws://frigate:1984, or wss://cctv.example.com/live/webrtc behind a reverse proxy).",
-          "ice_servers": "JSON list of RTCIceServer entries used by every card unless the card sets its own ice_servers. Add a TURN server on TCP port 443 (urls scheme turns:, plus username and credential) to keep remote streams working on restrictive networks. Clearing the field restores the default STUN entry shown here.",
-          "dev_mode": "Card file edits appear on a browser reload without restarting Home Assistant. Leave off in production so the card and backend only change together at restart."
+          "url": "Use the address Home Assistant can reach. Include any proxy prefix and omit /api/ws."
+        }
+      },
+      "network": {
+        "title": "STUN and TURN servers",
+        "description": "STUN helps browsers connect directly. TURN relays media when a direct connection fails. Cards use these servers unless they set their own `ice_servers`.\n\n**Current servers**\n\n{servers}",
+        "menu_options": {
+          "server": "Add a server",
+          "edit": "Edit a server",
+          "remove": "Remove servers"
+        }
+      },
+      "edit": {
+        "title": "Edit a server",
+        "data": {
+          "server": "Choose a server"
+        }
+      },
+      "remove": {
+        "title": "Remove servers",
+        "description": "Select the servers to remove. Removing all entries restores the default Google STUN server.",
+        "data": {
+          "server": "Servers to remove"
+        }
+      },
+      "server": {
+        "title": "STUN or TURN server",
+        "data": {
+          "urls": "Server addresses",
+          "username": "TURN username",
+          "credential": "TURN password",
+          "clear": "Remove saved password"
+        },
+        "data_description": {
+          "urls": "Enter one address per line, such as stun:example.com:3478 or turns:example.com:443?transport=tcp.",
+          "username": "Leave both TURN fields blank for STUN.",
+          "credential": "Leave blank to keep the saved password for the same addresses and username."
+        }
+      },
+      "developer": {
+        "title": "Developer mode",
+        "data": {
+          "dev_mode": "Load the card from disk on each reload"
+        },
+        "data_description": {
+          "dev_mode": "Use this while editing JavaScript. Leave it off to keep the card and integration on the same version until Home Assistant restarts."
         }
       }
     },
     "error": {
-      "invalid_url": "Invalid URL",
-      "invalid_ice_servers": "Invalid STUN/TURN configuration"
+      "invalid_url": "Enter a ws:// or wss:// address without a query or fragment.",
+      "invalid_ice_url": "Enter a host after stun:, stuns:, turn: or turns:. Use one address per line.",
+      "confirm_password": "The address or username changed. Enter the password again or select Remove saved password.",
+      "clear_or_replace": "Enter a new password or remove the saved one. Choose only one."
     }
   }
 }

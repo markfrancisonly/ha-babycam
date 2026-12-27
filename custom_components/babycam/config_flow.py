@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
@@ -15,6 +14,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_URL
 from homeassistant.core import callback
+from homeassistant.helpers import selector
 
 from .const import CONF_DEV_MODE, CONF_ICE_SERVERS, DEFAULT_ICE_SERVERS, DOMAIN
 
@@ -51,45 +51,27 @@ def normalize_server_url(value: str) -> str | None:
     return urlunparse((parsed.scheme.lower(), parsed.netloc, path, "", "", ""))
 
 
-def normalize_ice_servers(value: str) -> list | None:
-    """Validate the optional STUN/TURN configuration JSON.
+def _urls(server: dict) -> list[str]:
+    """Existing cards and config entries accept a string or a list of URLs."""
+    urls = server["urls"]
+    return [urls] if isinstance(urls, str) else urls
 
-    Empty is valid (cards keep their built-in default). Otherwise an
-    RTCIceServer object or list of them: each a dict whose ``urls`` is a
-    stun/stuns/turn/turns URL string or non-empty list of them. Returns the
-    parsed list, or None when invalid.
-    """
-    value = value.strip()
-    if not value:
-        return []
+
+def _valid_ice_url(value: str) -> bool:
+    """Check the host and optional port of a STUN or TURN address."""
+    scheme, _, address = value.partition(":")
+    if scheme.lower() not in ("stun", "stuns", "turn", "turns"):
+        return False
+    if not address or any(char.isspace() for char in address):
+        return False
     try:
-        servers = json.loads(value)
+        parsed = urlparse("//" + address)
+        _ = parsed.port
     except ValueError:
-        return None
-
-    if isinstance(servers, dict):
-        servers = [servers]
-    if not isinstance(servers, list) or not servers:
-        return None
-
-    for server in servers:
-        if not isinstance(server, dict):
-            return None
-        urls = server.get("urls")
-        if isinstance(urls, str):
-            urls = [urls]
-        if not isinstance(urls, list) or not urls:
-            return None
-        for url in urls:
-            if not isinstance(url, str) or not url.split(":", 1)[0].lower() in (
-                "stun",
-                "stuns",
-                "turn",
-                "turns",
-            ):
-                return None
-
-    return servers
+        return False
+    return bool(
+        parsed.hostname and not (parsed.username or parsed.path or parsed.fragment)
+    )
 
 
 class FlowHandler(ConfigFlow, domain=DOMAIN):
@@ -125,65 +107,156 @@ class FlowHandler(ConfigFlow, domain=DOMAIN):
 
 
 class OptionsFlowHandler(OptionsFlow):
-    """Allow the go2rtc URL and the card dev-mode hatch to be changed."""
+    """Edit one part of Babycam's settings at a time."""
 
     def __init__(self, entry: ConfigEntry) -> None:
-        """Initialize the options flow."""
         self.entry = entry
+        self._servers = list(entry.data.get(CONF_ICE_SERVERS) or DEFAULT_ICE_SERVERS)
+        self._index: int | None = None
 
-    def _options_schema(
-        self, url: str, ice_servers: str, dev_mode: bool
-    ) -> vol.Schema:
+    async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="init", menu_options=["go2rtc", "network", "developer"]
+        )
+
+    async def async_step_go2rtc(self, user_input=None) -> ConfigFlowResult:
+        """Keep a custom entry title unless the address changes."""
+        address = self.entry.data[CONF_URL]
+        if user_input is not None:
+            address = user_input[CONF_URL]
+            if url := normalize_server_url(address):
+                if url != self.entry.data[CONF_URL]:
+                    self.hass.config_entries.async_update_entry(
+                        self.entry, title=url, data={**self.entry.data, CONF_URL: url}
+                    )
+                return self.async_create_entry(title="", data=dict(self.entry.options))
+
+        return self.async_show_form(
+            step_id="go2rtc",
+            data_schema=_schema(address),
+            errors={CONF_URL: "invalid_url"} if user_input is not None else {},
+        )
+
+    async def async_step_developer(self, user_input=None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(
+                title="", data={**self.entry.options, **user_input}
+            )
+        enabled = self.entry.options.get(CONF_DEV_MODE, False)
+        return self.async_show_form(
+            step_id="developer",
+            data_schema=vol.Schema(
+                {vol.Required(CONF_DEV_MODE, default=enabled): bool}
+            ),
+        )
+
+    async def async_step_network(self, user_input=None) -> ConfigFlowResult:
+        """List addresses only. Never put saved credentials in a flow result."""
+        self._index = None
+        labels = [" · ".join(_urls(server)) for server in self._servers]
+        return self.async_show_menu(
+            step_id="network",
+            menu_options=["server", "edit", "remove"],
+            description_placeholders={"servers": "\n".join(f"- {s}" for s in labels)},
+        )
+
+    def _picker(self, *, multiple: bool) -> vol.Schema:
+        options = [
+            selector.SelectOptionDict(value=str(i), label=" · ".join(_urls(server)))
+            for i, server in enumerate(self._servers)
+        ]
         return vol.Schema(
             {
-                vol.Required(CONF_URL, default=url): str,
-                vol.Optional(CONF_ICE_SERVERS, default=ice_servers): str,
-                vol.Required(CONF_DEV_MODE, default=dev_mode): bool,
+                vol.Required("server"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=options,
+                        mode=selector.SelectSelectorMode.LIST,
+                        multiple=multiple,
+                    )
+                )
             }
         )
 
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Update the go2rtc server URL, STUN/TURN servers, and serving mode."""
+    async def async_step_edit(self, user_input=None) -> ConfigFlowResult:
+        if user_input is None:
+            return self.async_show_form(
+                step_id="edit", data_schema=self._picker(multiple=False)
+            )
+        self._index = int(user_input["server"])
+        return await self.async_step_server()
+
+    async def async_step_remove(self, user_input=None) -> ConfigFlowResult:
+        if user_input is None:
+            return self.async_show_form(
+                step_id="remove", data_schema=self._picker(multiple=True)
+            )
+        selected = user_input["server"]
+        return self._save_servers(
+            [server for i, server in enumerate(self._servers) if str(i) not in selected]
+        )
+
+    def _save_servers(self, servers: list[dict]) -> ConfigFlowResult:
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, CONF_ICE_SERVERS: servers}
+        )
+        return self.async_create_entry(title="", data=dict(self.entry.options))
+
+    async def async_step_server(self, user_input=None) -> ConfigFlowResult:
+        """Add or edit one ICE server without echoing a saved or submitted password."""
+        old = self._servers[self._index] if self._index is not None else {}
+        addresses = "\n".join(_urls(old)) if old else ""
+        username = old.get("username", "")
+        errors = {}
         if user_input is not None:
-            url = normalize_server_url(user_input[CONF_URL])
-            ice_servers = normalize_ice_servers(user_input.get(CONF_ICE_SERVERS, ""))
-            if url is None or ice_servers is None:
-                return self.async_show_form(
-                    step_id="init",
-                    data_schema=self._options_schema(
-                        user_input[CONF_URL],
-                        user_input.get(CONF_ICE_SERVERS, ""),
-                        user_input[CONF_DEV_MODE],
-                    ),
-                    errors={
-                        CONF_URL: "invalid_url"
-                    }
-                    if url is None
-                    else {CONF_ICE_SERVERS: "invalid_ice_servers"},
-                )
+            addresses = user_input["urls"]
+            urls = [line.strip() for line in addresses.splitlines() if line.strip()]
+            username = user_input.get("username", "").strip()
+            password = user_input.get("credential")
+            clear = user_input.get("clear", False)
+            if not urls or not all(_valid_ice_url(url) for url in urls):
+                errors["urls"] = "invalid_ice_url"
+            elif clear and password:
+                errors["credential"] = "clear_or_replace"
+            elif (
+                old.get("credential")
+                and not (password or clear)
+                and (urls != _urls(old) or username != old.get("username", ""))
+            ):
+                # Never forward a saved password to a different server or account.
+                errors["credential"] = "confirm_password"
+            else:
+                server = dict(old)
+                if not old or urls != _urls(old):
+                    server["urls"] = urls[0] if len(urls) == 1 else urls
+                if username:
+                    server["username"] = username
+                else:
+                    server.pop("username", None)
+                if password:
+                    server["credential"] = password
+                elif clear:
+                    server.pop("credential", None)
 
-            # Title tracks the URL, but only refreshed when the URL actually
-            # changes — an options save that leaves the URL alone (or a manual
-            # rename) is preserved.
-            old_url = self.entry.data[CONF_URL]
-            title = url if url != old_url else self.entry.title
-            self.hass.config_entries.async_update_entry(
-                self.entry,
-                title=title,
-                data={**self.entry.data, CONF_URL: url, CONF_ICE_SERVERS: ice_servers},
-            )
-            return self.async_create_entry(
-                title="", data={CONF_DEV_MODE: user_input[CONF_DEV_MODE]}
-            )
+                servers = self._servers.copy()
+                if self._index is None:
+                    servers.append(server)
+                else:
+                    servers[self._index] = server
+                return self._save_servers(servers)
 
-        current = self.entry.data.get(CONF_ICE_SERVERS) or DEFAULT_ICE_SERVERS
-        return self.async_show_form(
-            step_id="init",
-            data_schema=self._options_schema(
-                self.entry.data[CONF_URL],
-                json.dumps(current),
-                self.entry.options.get(CONF_DEV_MODE, False),
+        fields = {
+            vol.Required("urls", default=addresses): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True)
             ),
+            vol.Optional("username", description={"suggested_value": username}): str,
+            vol.Optional("credential"): selector.TextSelector(
+                selector.TextSelectorConfig(
+                    type=selector.TextSelectorType.PASSWORD, autocomplete="new-password"
+                )
+            ),
+        }
+        if old.get("credential"):
+            fields[vol.Optional("clear", default=False)] = bool
+        return self.async_show_form(
+            step_id="server", data_schema=vol.Schema(fields), errors=errors
         )
