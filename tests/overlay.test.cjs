@@ -20,6 +20,21 @@ test('only the fullscreen player goes live when opening a snapshot tile', () => 
     }
 });
 
+test('fullscreen can play sound while its tile stays muted', () => {
+    for (const start of ['live', 'image']) {
+        const page = dashboard();
+        const tile = new page.Card();
+        tile._cardConfig = { entity: 'camera.kitchen', video: true, audio: false, muted: true, start, fullscreen: 'unmuted' };
+        tile._cardSession = new page.Session('tile', page.hass, tile.config);
+        tile.executeGestureAction('fullscreen');
+        const { video, audio, muted, start: opened } = page.overlay().card.config;
+        assert.deepEqual([video, audio, muted], [true, true, false]);
+        assert.notEqual(opened, 'image');
+        assert.equal(tile.config.muted, true);
+        assert.equal(tile.config.audio, false);
+    }
+});
+
 test('repeated opens keep the mounted player until the service closes it', () => {
     const page = dashboard();
     page.open(config);

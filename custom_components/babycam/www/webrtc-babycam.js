@@ -2868,7 +2868,7 @@ class WebRTCbabycam extends HTMLElement {
     // synchronously. Desktop browsers have their own fullscreen mode (F11)
     // when the monitor is wanted. (The earlier iOS-only overlay tradeoff —
     // no native AirPlay/PiP affordances — now applies everywhere.)
-    gestureFullscreen(live = this.config.fullscreen === 'video') {
+    gestureFullscreen(live = ['video', 'unmuted'].includes(this.config.fullscreen)) {
         if (this.isInRemoteOverlay) return;
 
         // Leave a snapshot tile on its own session. Only the overlay should
@@ -2878,6 +2878,8 @@ class WebRTCbabycam extends HTMLElement {
             if (!config.video || this.session?.viewerPaused !== false) delete config.start;
             config.video = true;
         }
+        // Only the overlay is audible. The tile keeps its own muted setting.
+        if (this.config.fullscreen === 'unmuted') Object.assign(config, { audio: true, muted: false });
         window.babycamOverlay?.open?.(config, { image: this.session?.state.image });
     }
 

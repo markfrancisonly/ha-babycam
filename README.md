@@ -517,7 +517,7 @@ default behavior when you omit a key.
 | `image_interval` | `3000` ms | Time between snapshot requests while video isn't playing. Zero disables polling. |
 | `image_expiry` | `15000` ms | Blur a snapshot when it gets this old. |
 | `aspect_ratio` | Automatic | Set a tile shape such as `"16 / 9"`. The picture fills it with a centered crop. Overlays ignore this setting. |
-| `fullscreen` | Current mode | Set `video` to make the `fullscreen` action open live video from a snapshot. |
+| `fullscreen` | Current mode | Set `video` to make the `fullscreen` action open live video from a snapshot. Set `unmuted` to open live video with sound while the tile keeps its own `muted` setting. |
 | `fit` | `both` | Show the whole picture in the overlay. Use `width` or `height` to fill that axis, allowing centered cropping. |
 | `style` | Unset | CSS applied inside the card's shadow DOM. |
 
