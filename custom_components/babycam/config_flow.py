@@ -109,27 +109,10 @@ class FlowHandler(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="already_configured")
 
         if user_input is None:
-            return self.async_show_form(
-                step_id="user", data_schema=_source_schema(SOURCE_HASS)
-            )
-        if user_input[CONF_VIDEO_SOURCE] == SOURCE_HASS:
-            return self.async_create_entry(
-                title="Home Assistant", data={CONF_VIDEO_SOURCE: SOURCE_HASS}
-            )
-        return await self.async_step_go2rtc()
+            return self.async_show_form(step_id="user")
 
-    async def async_step_go2rtc(self, user_input=None) -> ConfigFlowResult:
-        if user_input is not None and (
-            url := normalize_server_url(user_input[CONF_URL])
-        ):
-            return self.async_create_entry(
-                title=url, data={CONF_VIDEO_SOURCE: SOURCE_GO2RTC, CONF_URL: url}
-            )
-
-        return self.async_show_form(
-            step_id="go2rtc",
-            data_schema=_server_schema(user_input[CONF_URL] if user_input else None),
-            errors={CONF_URL: "invalid_url"} if user_input is not None else {},
+        return self.async_create_entry(
+            title="Home Assistant", data={CONF_VIDEO_SOURCE: SOURCE_HASS}
         )
 
     @staticmethod

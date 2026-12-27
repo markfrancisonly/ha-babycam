@@ -8,7 +8,7 @@ A quiet room can look exactly like a frozen picture. Babycam shows when
 the stream is active, makes stale pictures easy to spot and keeps trying
 to reconnect while you’re monitoring.
 
-**Get started** · [Choose a video source](#choose-a-video-source) ·
+**Get started** · [Set up Babycam](#set-up-babycam) ·
 [Add your first camera](#add-your-first-camera) ·
 [How monitoring works](#how-monitoring-works)
 
@@ -34,7 +34,7 @@ to reconnect while you’re monitoring.
    button requires Home Assistant 2026.11 or later.
 2. Connect GitHub if prompted, then add **markfrancisonly/ha-babycam** as a
    custom **Integration** repository and select **Install**.
-3. Restart Home Assistant if prompted, then [choose a video source](#choose-a-video-source).
+3. Restart Home Assistant if prompted, then [set up Babycam](#set-up-babycam).
 
 You can also use **Settings → Marketplace → Add from link** and paste
 `https://github.com/markfrancisonly/ha-babycam`.
@@ -56,12 +56,12 @@ Restart Home Assistant, then continue with setup.
 
 <!-- ha-marketplace:exclude-end -->
 
-## Choose a video source
+## Set up Babycam
 
 If setup didn’t open after installation, go to **Settings → Devices &
-services → Add integration** and select **Babycam**. This sets the default
-video source across dashboards. To change it, open **Settings → Devices &
-services → Babycam → Live video source**.
+services → Add integration** and select **Babycam**. Confirm setup.
+New installations use Home Assistant’s built-in WebRTC. No server address
+is required. Existing installations keep their video source.
 
 ### Home Assistant
 
@@ -72,8 +72,9 @@ No separate server address is required.
 Home Assistant normally [sets up go2rtc automatically](https://www.home-assistant.io/integrations/go2rtc/)
 on Home Assistant OS and Container when you use the default configuration.
 Your camera needs to support [WebRTC through Home Assistant](https://www.home-assistant.io/integrations/web_rtc/).
-If you only see snapshots, check the camera’s live stream or try the
-Frigate option below.
+A camera can play in Home Assistant using HLS alone. If Home Assistant
+only offers HLS for that camera, Babycam can still show snapshots, but
+live video needs a WebRTC provider or a separate go2rtc connection.
 
 ### Frigate or another go2rtc server
 
@@ -83,6 +84,8 @@ to establish each live stream. Frigate includes go2rtc. The card’s `stream`
 option selects a named feed, such as a lower-resolution stream for a wall
 tablet.
 
+Open **Settings → Devices & services → Babycam**. In Babycam settings,
+open **Live video source** and select **Frigate or another go2rtc server**.
 Enter the address Home Assistant uses to reach go2rtc. Leave off `/api/ws`
 and the camera name. Save the address once.
 
@@ -432,7 +435,7 @@ settings. These settings apply across dashboards.
 - **Live video source** switches between Home Assistant and go2rtc.
   Babycam saves your go2rtc address if you switch away. Reload open
   dashboards after changing the source.
-- Open **STUN and TURN servers** to configure WebRTC in the browser
+- Open **Network settings** to configure WebRTC in the browser
   for Frigate or another go2rtc server. Built-in WebRTC uses
   the ICE servers supplied by Home Assistant. A card’s `ice_servers`
   setting overrides either list.
@@ -446,7 +449,7 @@ direct connection. **TURN** relays audio and video when the browser can’t
 connect directly. A relay can help when a camera works on the local network
 but fails on a mobile or restricted network.
 
-If you use a TURN service with go2rtc, open **STUN and TURN servers → Add
+If you use a TURN service with go2rtc, open **Network settings → Add
 a server**. Enter the addresses from your provider, one per line, and the
 TURN username and password. For example, a TLS relay on port 443 might use
 `turns:relay.example.com:443?transport=tcp`.
@@ -577,7 +580,7 @@ without a keyboard, set `stats: true` or `debug: true` on the card.
 | Symptom | First check |
 | --- | --- |
 | Home Assistant says the custom element doesn't exist | Reload the dashboard and check that the Babycam integration is loaded. YAML dashboards need the module resource from the startup log. |
-| Snapshots work but video never starts | With Home Assistant, check that the camera supports WebRTC. With Frigate, check the `stream` name, server address and [WebRTC settings for port 8555](https://docs.frigate.video/configuration/live/#webrtc-extra-configuration). |
+| Snapshots work but video never starts | Check **Live video source**. If Home Assistant only offers HLS, [configure Frigate or another go2rtc server](#frigate-or-another-go2rtc-server). With Frigate selected, check the `stream` name, server address and [WebRTC settings for port 8555](https://docs.frigate.video/configuration/live/#webrtc-extra-configuration). |
 | Video works but a snapshot tile stays blank | Check the camera's `entity_picture` or supply `image_entity`. |
 | The picture moves but there is no sound | Check the stream has an audio track, unmute the card and check the device volume and global mute. |
 | Clicking a snapshot only updates the photo | Set `actions.paused.tap` to `fullscreen_live` as in the [camera grid](#open-a-live-camera-from-a-snapshot-grid). |

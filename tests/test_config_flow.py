@@ -42,25 +42,22 @@ def test_reject_invalid_server_url(value: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_setup_offers_home_assistant_without_a_url():
+async def test_setup_uses_home_assistant_without_any_fields():
     flow = FlowHandler()
     flow._async_current_entries = Mock(return_value=[])
-    picker = await flow.async_step_user()
-    assert picker["data_schema"]({}) == {"video_source": "hass"}
-    result = await flow.async_step_user({"video_source": "hass"})
+    form = await flow.async_step_user()
+    assert form["step_id"] == "user"
+    assert form["data_schema"] is None
+    result = await flow.async_step_user({})
     assert result["data"] == {"video_source": "hass"}
 
 
 @pytest.mark.asyncio
-async def test_external_setup_requires_a_valid_server():
+async def test_setup_leaves_an_existing_entry_alone():
     flow = FlowHandler()
-    flow._async_current_entries = Mock(return_value=[])
-    form = await flow.async_step_user({"video_source": "go2rtc"})
-    assert form["step_id"] == "go2rtc"
-    invalid = await flow.async_step_go2rtc({"url": "https://example.com"})
-    assert invalid["errors"] == {"url": "invalid_url"}
-    result = await flow.async_step_go2rtc({"url": "ws://frigate:1984/api/ws"})
-    assert result["data"] == {"video_source": "go2rtc", "url": "ws://frigate:1984"}
+    flow._async_current_entries = Mock(return_value=[Mock()])
+    result = await flow.async_step_user({})
+    assert result["reason"] == "already_configured"
 
 
 @pytest.fixture
@@ -139,7 +136,10 @@ async def test_native_install_can_add_external_server_later(flow):
     flow.entry.data = {"video_source": "hass"}
     form = await flow.async_step_connection({"video_source": "go2rtc"})
     assert form["step_id"] == "go2rtc"
-    await flow.async_step_go2rtc({"url": "wss://cctv.example.com/live/webrtc"})
+    invalid = await flow.async_step_go2rtc({"url": "https://example.com"})
+    assert invalid["errors"] == {"url": "invalid_url"}
+    flow.hass.config_entries.async_update_entry.assert_not_called()
+    await flow.async_step_go2rtc({"url": "wss://cctv.example.com/live/webrtc/api/ws"})
     assert flow.hass.config_entries.async_update_entry.call_args.kwargs["data"] == {
         "video_source": "go2rtc",
         "url": "wss://cctv.example.com/live/webrtc",

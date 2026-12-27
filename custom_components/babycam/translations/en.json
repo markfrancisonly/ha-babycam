@@ -2,25 +2,9 @@
   "config": {
     "step": {
       "user": {
-        "title": "Live video source",
-        "description": "**Home Assistant (built-in WebRTC)**  \nBabycam selects the camera by entity ID. WebRTC signaling uses the browser’s existing authenticated WebSocket connection to Home Assistant. No separate server address is required.\n\n**Frigate or another go2rtc server**  \nBabycam uses go2rtc as its WebRTC signaling server. Home Assistant authenticates the user and relays signaling between the browser and go2rtc to establish each live stream. The card’s `stream` option selects a named stream in go2rtc.",
-        "data": {
-          "video_source": "Video source"
-        }
-      },
-      "go2rtc": {
-        "title": "Connect to go2rtc",
-        "description": "Enter the address Home Assistant uses to reach Frigate’s built-in go2rtc server or a standalone server.\n\n- **Frigate in Docker** (same computer and Docker network)  \n  `ws://frigate:1984`\n- **Frigate app for Home Assistant** (standard version)  \n  `ws://ccab4aaf-frigate:5000/live/webrtc`\n- **Secure reverse proxy**  \n  `wss://cctv.example.com/live/webrtc`",
-        "data": {
-          "url": "WebSocket base URL"
-        },
-        "data_description": {
-          "url": "Include the proxy path if needed. Babycam adds /api/ws and the stream name."
-        }
+        "title": "Set up Babycam",
+        "description": "Babycam uses Home Assistant’s built-in WebRTC by default. To use Frigate or another go2rtc server, open **Babycam settings → Live video source** after setup."
       }
-    },
-    "error": {
-      "invalid_url": "Enter an address starting with ws:// or wss://. Remove any ? or # and everything that follows it."
     },
     "abort": {
       "already_configured": "Babycam is already set up. Open its settings to change the video source or server address."
@@ -32,13 +16,13 @@
         "title": "Babycam settings",
         "menu_options": {
           "connection": "Live video source",
-          "network": "STUN and TURN servers",
+          "network": "Network settings",
           "developer": "Developer mode"
         }
       },
       "connection": {
         "title": "Live video source",
-        "description": "**Home Assistant (built-in WebRTC)**  \nBabycam selects the camera by entity ID. WebRTC signaling uses the browser’s existing authenticated WebSocket connection to Home Assistant. No separate server address is required.\n\n**Frigate or another go2rtc server**  \nBabycam uses go2rtc as its WebRTC signaling server. Home Assistant authenticates the user and relays signaling between the browser and go2rtc to establish each live stream. The card’s `stream` option selects a named stream in go2rtc.",
+        "description": "**Home Assistant (built-in WebRTC)**  \nBabycam selects the camera by entity ID. WebRTC signaling uses the browser’s existing authenticated WebSocket connection to Home Assistant. No separate server address is required. For cameras that only support HLS in Home Assistant, Babycam can show snapshots but needs a WebRTC provider for live video.\n\n**Frigate or another go2rtc server**  \nBabycam uses go2rtc as its WebRTC signaling server. Home Assistant authenticates the user and relays signaling between the browser and go2rtc to establish each live stream. The card’s `stream` option selects a named stream in go2rtc.",
         "data": {
           "video_source": "Video source"
         }
@@ -54,8 +38,8 @@
         }
       },
       "network": {
-        "title": "STUN and TURN servers",
-        "description": "The browser uses ICE servers to establish a WebRTC connection for audio and video.\n\n- **STUN** lets the browser discover its public IP address and port for a direct connection.\n- **TURN** relays audio and video when the browser can’t connect directly.\n\nFor **Frigate or another go2rtc server**, Babycam sends the list below to the browser. **Home Assistant** supplies its own list for built-in WebRTC. A card’s `ice_servers` setting overrides either list.\n\n**Configured servers**\n\n{servers}",
+        "title": "Network settings",
+        "description": "These settings tell the browser which servers to use when it connects to a live stream over WebRTC.\n\n- **STUN** lets the browser discover its public IP address and port for a direct connection.\n- **TURN** relays audio and video when the browser can’t connect directly.\n\nFor **Frigate or another go2rtc server**, Babycam sends the list below to the browser. **Home Assistant** supplies its own list for built-in WebRTC. A card’s `ice_servers` setting overrides either list.\n\n**Configured servers**\n\n{servers}",
         "menu_options": {
           "server": "Add a server",
           "edit": "Edit a server",
