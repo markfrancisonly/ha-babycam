@@ -1,17 +1,26 @@
 # WebRTC Babycam
 
-Watch a live camera on a Home Assistant dashboard, open a snapshot in fullscreen,
-or keep listening while you move between views. Babycam includes a dashboard
-card and an integration that connects it to go2rtc.
+Babycam is a Home Assistant integration and dashboard card for watching and
+listening to cameras. It works with Home Assistant’s built-in WebRTC,
+Frigate’s built-in go2rtc server, or a separate go2rtc server.
 
-A quiet room and a frozen picture can look identical. Babycam checks for
-fresh video frames or incoming audio packets. A pulsing dot shows recent
-activity. If playback stalls, the dot fades and Babycam tries to reconnect.
-A snapshot can keep the camera in view while video starts or recovers.
+A quiet room can look exactly like a frozen picture. Babycam shows when
+the stream is active, makes stale pictures easy to spot and keeps trying
+to reconnect while you’re monitoring.
 
-[First camera](#add-your-first-camera) · [Camera grid](#open-a-live-camera-from-a-snapshot-grid) ·
-[Background audio](#background-mode-and-the-dock) · [Doorbell popup](#show-a-doorbell-popup) ·
-[PTZ and shortcuts](#control-a-camera-and-a-light) · [Card options](#card-options)
+**Get started** · [Choose a video source](#choose-a-video-source) ·
+[Add your first camera](#add-your-first-camera) ·
+[How monitoring works](#how-monitoring-works)
+
+| I want to… | Start here |
+| --- | --- |
+| Watch several cameras without playing every stream | [Snapshot grid with one-tap live video](#open-a-live-camera-from-a-snapshot-grid) |
+| Listen without video or speak through a camera | [Audio and two-way talk](#listen-and-talk) |
+| Keep listening while moving between views | [Background mode and the dock](#background-mode-and-the-dock) |
+| Show a doorbell camera on one screen or all screens | [Fullscreen popups](#show-a-doorbell-popup) |
+| Move a camera or turn on a light | [PTZ and shortcuts](#control-a-camera-and-a-light) |
+| Change taps, holds or swipes | [Custom gestures](#change-what-a-tap-does) |
+| Check settings or diagnose a problem | [Card options](#card-options) · [Troubleshooting](#troubleshooting) |
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -25,7 +34,7 @@ A snapshot can keep the camera in view while video starts or recovers.
    button requires Home Assistant 2026.11 or later.
 2. Connect GitHub if prompted, then add **markfrancisonly/ha-babycam** as a
    custom **Integration** repository and select **Install**.
-3. Restart Home Assistant if prompted, then [connect go2rtc](#connect-go2rtc).
+3. Restart Home Assistant if prompted, then [choose a video source](#choose-a-video-source).
 
 You can also use **Settings → Marketplace → Add from link** and paste
 `https://github.com/markfrancisonly/ha-babycam`.
@@ -47,20 +56,39 @@ Restart Home Assistant, then continue with setup.
 
 <!-- ha-marketplace:exclude-end -->
 
-## Connect go2rtc
+## Choose a video source
 
-You need a running go2rtc server with a working camera stream. If you use
-Frigate, you can use its built-in go2rtc server. Find the camera's stream
-name in the `streams` section of your go2rtc configuration.
+If setup didn’t open after installation, go to **Settings → Devices &
+services → Add integration** and select **Babycam**. Pick how you want
+Babycam to get live video. One choice applies to all your dashboards.
 
-1. If setup didn't open after installation, go to **Settings → Devices &
-   services → Add integration** and select **Babycam**.
-2. Enter the WebSocket address that **Home Assistant** can reach, such as
-   `wss://cameras.example.com`. For containers on the same host, an address
-   such as `ws://frigate:1984` also works. Include any reverse proxy path
-   prefix. Babycam adds `/api/ws` and the stream name.
-3. Save and reload your dashboard. Babycam registers the card automatically
-   on dashboards managed through the UI.
+### Home Assistant
+
+Choose **Home Assistant (built-in WebRTC)** if your camera already supports
+[WebRTC in Home Assistant](https://www.home-assistant.io/integrations/web_rtc/).
+Babycam asks Home Assistant for live video using the camera’s entity ID.
+You can finish setup without a server address. A camera that only provides
+snapshots or an HLS stream needs a [WebRTC provider](https://www.home-assistant.io/integrations/go2rtc/)
+before it can play live this way.
+
+### Frigate or another go2rtc server
+
+Choose this if you have a named stream in go2rtc. For example, a camera
+might have a high-resolution stream for recording and a smaller stream for
+a wall tablet. Frigate includes go2rtc, so you can use the streams you’ve
+already set up in Frigate.
+
+1. Enter the address Home Assistant uses to reach go2rtc. If both containers
+   share a Docker network on the same machine and the service is named
+   `frigate`, try `ws://frigate:1984`. For a reverse proxy, include the
+   path, for example `wss://cctv.example.com/live/webrtc`.
+2. Leave off `/api/ws` and the camera name. Save the address once.
+3. Find the name of your camera in `go2rtc.streams` in Frigate, or
+   `streams` in a standalone go2rtc configuration. Use that name on the card.
+
+**Already using Babycam with Frigate?** Your existing server and stream
+names keep working. To use Home Assistant for just one camera, keep Frigate
+selected here and add `url_type: hass` to that camera’s card.
 
 <details>
 <summary>YAML resources, updates and migration from the standalone card</summary>
@@ -88,8 +116,23 @@ update the versioned URL too. Press **Shift+D** to check the loaded version.
 
 ## Add your first camera
 
-Open the dashboard in **Edit** mode, choose **Add card → Manual**, paste the
-following YAML and replace the two camera names. Save and exit edit mode.
+1. Reload your dashboard. Babycam registers the card automatically on
+   dashboards managed through the UI.
+2. In **Settings → Devices & services → Entities**, find your camera and
+   copy its entity ID, such as `camera.porch`.
+3. On your dashboard, choose **Edit → Add card → Manual**. Paste the
+   example for your video source, replace the names and save.
+
+**Home Assistant** uses the camera’s entity ID for both video and snapshots.
+
+```yaml
+type: custom:webrtc-babycam
+entity: camera.porch
+```
+
+**Frigate or go2rtc** uses `entity` for the camera name and snapshots.
+`stream` selects the live feed. You can omit it if your go2rtc stream name
+matches the full entity ID, including `camera.`.
 
 ```yaml
 type: custom:webrtc-babycam
@@ -97,29 +140,74 @@ entity: camera.porch
 stream: porch
 ```
 
-- `entity` is the Home Assistant camera ID. Babycam uses it for the name,
-  snapshots and more-info dialog.
-- `stream` is the exact name in go2rtc. If it matches the full entity ID
-  (including `camera.`), you can omit the line.
+**For the rest of this guide**, examples include `stream` so you can see
+where a go2rtc name belongs. With Home Assistant’s built-in WebRTC, omit
+that line. Babycam always plays the camera named by `entity` in this mode.
 
-You should see live video with a pulsing dot. Move the mouse over the
-picture and click the speaker, or press and hold live video to toggle
-sound. Double-click or double-tap to fill the dashboard. Tap the picture
-or swipe to close.
+Exit edit mode. Look for moving video and a pulsing red dot. Double-click
+or double-tap the picture to fill the dashboard. Tap or swipe to close.
+To check sound, move the mouse over the picture and click the speaker, or
+press and hold the live picture on a touchscreen.
 
-### Why playback behaves this way
+## How monitoring works
 
 A browser normally waits for the page or viewer to start a video and
-respects a pause until something resumes it. A failed WebRTC connection
-also needs the page to initiate recovery. Babycam starts playback, hides
-native playback controls and resumes unexpected pauses. A single tap on
-a standard live card leaves monitoring running.
+respects a pause until someone resumes it. A browser can report a lost
+connection, but the page has to decide when to try again. Babycam is
+designed for a screen you might leave running for hours.
 
-Browsers often allow muted autoplay but require a click or tap before they
-play sound. Babycam starts muted. Add `muted: false` to request sound at
-startup. If the browser blocks it, the video can still start muted.
-**Check that you can hear the camera.** The dot indicates stream activity
-even when your speakers are muted.
+- **Show when the feed is live.** Babycam checks for new video frames or
+  incoming audio packets. The pulsing dot is red for video and white for
+  audio alone. It fades when playback stalls. An old picture blurs so you
+  can tell it’s stale.
+- **Keep trying after a drop.** While monitoring is active, Babycam retries
+  without a fixed limit. When video is unavailable, it requests a snapshot
+  every three seconds by default if the camera provides one. A snapshot
+  stays visible while the first video frame arrives.
+- **Prevent accidental pauses.** A tap on a normal live card leaves it
+  playing. Babycam hides the browser’s playback controls and resumes
+  unexpected pauses. A tile set to start with snapshots can deliberately
+  switch back to them.
+- **Keep video going when sound is blocked.** Browsers often allow muted
+  autoplay but require a click or tap for sound. Babycam starts muted.
+  With `muted: false` it tries to start with sound and falls back to muted
+  playback if necessary. **Check that you can hear the camera.** The dot
+  can pulse while the speakers are muted.
+- **Share the connection.** Matching live cards in the same dashboard can
+  share a single stream. A snapshot tile uses a separate session so it
+  can stay on stills while you watch the live camera in fullscreen.
+
+## Listen and talk
+
+**Listen without video.** This card requests only the audio track and can
+still show a snapshot. Set `audio: false` on a video card if you only want
+the picture. To receive audio but start quietly, keep `audio` enabled and
+use `muted: true`.
+
+```yaml
+type: custom:webrtc-babycam
+entity: camera.porch
+stream: porch
+video: false
+muted: false
+```
+
+**Talk through a camera.** Use a camera and stream that support two-way
+audio. Open your dashboard over HTTPS so the browser can ask for microphone
+permission. This card adds a microphone button.
+
+```yaml
+type: custom:webrtc-babycam
+entity: camera.doorbell
+stream: doorbell
+allow_microphone: true
+```
+
+Move the pointer over the video, select the microphone and grant permission.
+The stream reconnects to add your microphone. Select the microphone again
+when you finish speaking. Babycam remembers that choice in this browser.
+The speaker controls what you hear. Muting it leaves the microphone setting
+alone.
 
 ## Open a live camera from a snapshot grid
 
@@ -156,6 +244,28 @@ cards:
 tap refreshes the snapshot. Here `fullscreen_live` opens video instead,
 and `double_tap: none` makes the first tap immediate. Use `tap: go_live`
 to play in the tile instead. A tap on that live tile returns to snapshots.
+
+## Change what a tap does
+
+A gesture can do different things on a snapshot, a live card and a
+fullscreen popup. This example opens live video in fullscreen with one
+click. Holding the live picture opens Home Assistant’s camera details.
+
+```yaml
+type: custom:webrtc-babycam
+entity: camera.porch
+stream: porch
+actions:
+  live:
+    tap: fullscreen
+    double_tap: none
+    hold: more_info
+```
+
+The fullscreen view has its own gestures, so tapping or swiping still
+closes it. To change a tile that starts with `start: image`, put its
+actions under `paused` as in the grid above. The [card options](#card-options)
+list all contexts and actions, including Home Assistant service calls.
 
 ## Background mode and the dock
 
@@ -294,9 +404,12 @@ The light button uses its own `service` and `service_data`.
 Go to **Settings → Devices & services → Babycam** and open the integration's
 settings. These settings apply across dashboards.
 
-- **go2rtc connection** changes the WebSocket address used by Home Assistant.
-- Open **STUN and TURN servers** if cameras work at home but fail on other
-  networks. STUN helps establish a direct connection. TURN relays media when
+- **Live video source** switches between Home Assistant and go2rtc.
+  Babycam saves your go2rtc address if you switch away. Reload open
+  dashboards after changing the source.
+- Open **STUN and TURN servers** if go2rtc cameras work at home but fail
+  on other networks. Home Assistant manages its own settings for built-in
+  WebRTC. STUN helps establish a direct connection. TURN relays media when
   a direct connection fails. Start with the default STUN server. If you
   have a TURN service, select **Add a server**, enter the addresses supplied
   by your provider, one per line, then enter its username and password.
@@ -323,9 +436,9 @@ default behavior when you omit a key.
 | --- | --- | --- |
 | `entity` | Required | Camera entity ID, or a go2rtc stream name if you don't need Home Assistant snapshots or more-info. |
 | `stream` | Value of `entity` | Pick another go2rtc stream, such as a lower-resolution feed. The native `hass` connection always streams the entity. |
-| `url_type` | `webrtc-babycam` | Use the integration's signaling proxy. Other choices are `hass`, `go2rtc`, `webrtc-camera`, `whep` and `rtsptoweb`. |
+| `url_type` | `webrtc-babycam` | Follow the video source chosen in Babycam. Set `hass` for built-in WebRTC on one card. Direct connections include `go2rtc`, `webrtc-camera`, `whep` and `rtsptoweb`. |
 | `url` | Unset | Required for the four direct connections. Omit for `webrtc-babycam` and `hass`. |
-| `ice_servers` | Integration settings | A list of WebRTC ICE servers for this card. Use `[]` to skip STUN and TURN where direct connections work. |
+| `ice_servers` | Video source | A list of WebRTC ICE servers for this card. Use `[]` to skip STUN and TURN where direct connections work. |
 
 </details>
 
@@ -423,10 +536,15 @@ Press **Shift+D** for the debug log, **Shift+S** for statistics or
 
 ## Troubleshooting
 
+Press **Shift+S** to check the frame rate and bandwidth, or **Shift+D**
+to see the loaded card version and connection messages. **Shift+T**
+toggles the sound for all Babycam cards on the page. On a wall panel
+without a keyboard, set `stats: true` or `debug: true` on the card.
+
 | Symptom | First check |
 | --- | --- |
 | Home Assistant says the custom element doesn't exist | Reload the dashboard and check that the Babycam integration is loaded. YAML dashboards need the module resource from the startup log. |
-| Snapshots work but video never starts | Verify the exact `stream` name in go2rtc and the server address in Babycam. Snapshots and video can come from different sources. |
+| Snapshots work but video never starts | With Home Assistant, check that the camera supports WebRTC. With Frigate, check the exact `stream` name and server address. Snapshots and video can come from different sources. |
 | Video works but a snapshot tile stays blank | Check the camera's `entity_picture` or supply `image_entity`. |
 | The picture moves but there is no sound | Check the stream has an audio track, unmute the card and check the device volume and global mute. |
 | Clicking a snapshot only updates the photo | Set `actions.paused.tap` to `fullscreen_live` as in the [camera grid](#open-a-live-camera-from-a-snapshot-grid). |
