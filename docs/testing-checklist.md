@@ -1,8 +1,7 @@
 # Manual Testing Checklist
 
 Live-browser verification for the background-mode v2 rework and the standards-audit
-remediation. Nothing in these changes has run in a browser yet — this list is ordered so
-the highest-risk changes are exercised first.
+remediation. The highest-risk changes come first.
 
 ## Setup
 
